@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"directory-cleaner/internal/config"
+	"dircleaner/internal/config"
 )
 
 func fixtureFile(t *testing.T, root, name string, age time.Duration) fileCandidate {

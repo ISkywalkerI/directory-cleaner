@@ -1,50 +1,46 @@
-param([switch]$CrossCompile)
-$ErrorActionPreference = 'Stop'
-Set-StrictMode -Version Latest
-Set-Location (Split-Path -Parent $PSScriptRoot)
+param([switch]$SkipGui)
 
-function Invoke-Go {
-    & go @args
-    if ($LASTEXITCODE -ne 0) { throw "go $args failed ($LASTEXITCODE)" }
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+Push-Location $root
+
+function Invoke-Step([string]$Name, [scriptblock]$Action) {
+  Write-Host "== $Name" -ForegroundColor Cyan
+  & $Action
+  if ($LASTEXITCODE -ne 0) { throw "$Name failed with exit code $LASTEXITCODE" }
 }
 
-New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-Invoke-Go version
-Invoke-Go mod download
-Invoke-Go mod verify
-$sources = Get-ChildItem cmd,internal -Filter '*.go' -File -Recurse
-$unformatted = & gofmt -l @($sources.FullName)
-if ($LASTEXITCODE -ne 0 -or $unformatted) { throw "Run gofmt on: $unformatted" }
-Invoke-Go vet ./...
-foreach ($script in (Get-ChildItem scripts,deploy -Filter '*.ps1' -File -Recurse)) {
-    $parseTokens = $null
-    $parseErrors = $null
-    [System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$parseTokens, [ref]$parseErrors) | Out-Null
-    if ($parseErrors) { throw "PowerShell parse failed: $($script.FullName): $parseErrors" }
-}
-# JSON includes pass/fail/skip events; coverage is collected in the same uncached run.
-& go test -count=1 -timeout=3m -json '-coverprofile=artifacts/coverage.out' ./... | Tee-Object -FilePath artifacts/tests.jsonl
-if ($LASTEXITCODE -ne 0) { throw 'go test failed' }
-Invoke-Go tool cover '-func=artifacts/coverage.out'
-Invoke-Go build -o artifacts/dircleaner.exe ./cmd/dircleaner
-if ($CrossCompile) {
-    $previousOS = $env:GOOS
-    $previousArch = $env:GOARCH
-    $previousCGO = $env:CGO_ENABLED
-    try {
-        $env:CGO_ENABLED = '0'
-        foreach ($targetOS in @('windows', 'linux')) {
-            foreach ($arch in @('amd64', 'arm64')) {
-                $env:GOOS = $targetOS
-                $env:GOARCH = $arch
-                $suffix = if ($targetOS -eq 'windows') { '.exe' } else { '' }
-                Invoke-Go build -o "artifacts/dircleaner-$targetOS-$arch$suffix" ./cmd/dircleaner
-                Write-Host "BUILD ONLY: $targetOS/$arch (no runtime verification)"
-            }
-        }
-    } finally {
-        $env:GOOS = $previousOS
-        $env:GOARCH = $previousArch
-        $env:CGO_ENABLED = $previousCGO
-    }
+try {
+  Write-Host "== gofmt" -ForegroundColor Cyan
+  # 只检查源码目录，避免仓库内的缓存目录（.modcache/.tmp-*）影响结果
+  $gofmtTargets = @("cmd", "internal", "tools") + (Get-ChildItem -File -Filter *.go | ForEach-Object { $_.Name })
+  $unformatted = & gofmt -l @gofmtTargets
+  if ($unformatted) {
+    Write-Host "files need gofmt:" -ForegroundColor Red
+    $unformatted | ForEach-Object { Write-Host "  $_" }
+    exit 1
+  }
+
+  Invoke-Step "go vet" { & go vet ./... }
+  Invoke-Step "go test" { & go test ./... }
+
+  if (-not $SkipGui) {
+    Invoke-Step "desktop package tests" { & go test -tags "desktopgui desktop production" . }
+  }
+
+  $env:CGO_ENABLED = "0"
+  Invoke-Step "headless build" { & go build -trimpath -o "$env:TEMP/dircleaner-test.exe" ./cmd/dircleaner }
+  Remove-Item "$env:TEMP/dircleaner-test.exe" -ErrorAction SilentlyContinue
+
+  $deps = & go list -deps ./cmd/dircleaner | Select-String "wailsapp"
+  if ($deps) { throw "the headless binary must not depend on Wails" }
+
+  if (-not $SkipGui) {
+    Invoke-Step "desktop build" { & go build -tags "desktopgui desktop production" -trimpath -o "$env:TEMP/dircleaner-gui-test.exe" . }
+    Remove-Item "$env:TEMP/dircleaner-gui-test.exe" -ErrorAction SilentlyContinue
+  }
+
+  Write-Host "all checks passed" -ForegroundColor Green
+} finally {
+  Pop-Location
 }

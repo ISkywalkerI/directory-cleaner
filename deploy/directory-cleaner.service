@@ -5,7 +5,7 @@ After=local-fs.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/directory-cleaner
-ExecStart=/opt/directory-cleaner/dircleaner -config /etc/directory-cleaner/config.yaml
+ExecStart=/opt/directory-cleaner/dircleaner-cli -config /etc/directory-cleaner/config.yaml
 Restart=on-failure
 RestartSec=10
 User=directory-cleaner

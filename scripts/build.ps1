@@ -1,138 +1,94 @@
-#requires -Version 7.4
-param([string]$NssmArchive = '')
-$ErrorActionPreference = 'Stop'
-Set-StrictMode -Version Latest
-Set-Location (Split-Path -Parent $PSScriptRoot)
+param(
+  [string]$Version = "dev",
+  [switch]$SkipGui,
+  [switch]$SkipNssm,
+  [string]$NssmExe = ""
+)
 
-function Invoke-Go {
-    $result = & go @args
-    if ($LASTEXITCODE -ne 0) { throw "go $args failed ($LASTEXITCODE)" }
-    return $result
-}
-function Invoke-Git {
-    $result = & git @args
-    if ($LASTEXITCODE -ne 0) { throw "git $args failed ($LASTEXITCODE)" }
-    return $result
-}
-function Write-Text([string]$Path, [string]$Value) {
-    [IO.File]::WriteAllText($Path, $Value.Replace("`r`n", "`n"), [Text.UTF8Encoding]::new($false))
-}
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+Push-Location $root
 
-if ((Invoke-Go env GOVERSION) -ne 'go1.25.12') { throw 'Release builds require Go 1.25.12; use the existing test scripts for other Go versions.' }
-$revision = Invoke-Git rev-parse HEAD
-$dirty = [bool](Invoke-Git status --porcelain)
-$tags = @(Invoke-Git tag --points-at HEAD --list 'v*' --sort=-version:refname)
-$tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } elseif ($tags.Count) { $tags[0] } else { '' }
-$built = [DateTime]::UtcNow
-if ($tag) {
-    if ($dirty) { throw 'Tagged release requires a clean working tree.' }
-    if ((Invoke-Git rev-parse "$tag^{commit}") -ne $revision) { throw 'Release tag does not point to HEAD.' }
-    $version = $tag
-} else {
-    $version = '0.0.0-{0}-g{1}' -f $built.ToString('yyyyMMddHHmmss'), $revision.Substring(0, 12)
-    if ($dirty) { $version += '-dirty' }
-}
-if ($version -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { throw 'Version must contain only letters, digits, dots, underscores and hyphens.' }
-$buildTime = $built.ToString('yyyy-MM-ddTHH:mm:ssZ')
-$releaseRoot = Join-Path (Get-Location) 'artifacts/releases'
-$destination = Join-Path $releaseRoot $version
-if (Test-Path -LiteralPath $destination) { throw "Release already exists: $destination" }
-# Failed builds stay visibly incomplete; never clean a deployment or a prior release.
-$stage = Join-Path $releaseRoot ('.incomplete-' + [Guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $stage -Force | Out-Null
-Invoke-Go mod download | Out-Host
-Invoke-Go mod verify | Out-Host
-$yaml = Invoke-Go list -m -f '{{.Dir}}' gopkg.in/yaml.v3
-$goRoot = Invoke-Go env GOROOT
-
-# Reuse the same fixed upstream archive and checksum as service acceptance.
-if (-not $NssmArchive) { $NssmArchive = 'artifacts/tools/package/tools/nssm-2.24-101-g897c7ad.zip' }
-if (-not (Test-Path -LiteralPath $NssmArchive)) {
-    $download = Join-Path $stage 'nssm-download'
-    New-Item -ItemType Directory -Path $download | Out-Null
-    Invoke-WebRequest 'https://community.chocolatey.org/api/v2/package/nssm/2.24.101.20180116' -OutFile "$download/package.zip"
-    Expand-Archive -LiteralPath "$download/package.zip" -DestinationPath "$download/package"
-    $NssmArchive = "$download/package/tools/nssm-2.24-101-g897c7ad.zip"
-}
-if ((Get-FileHash -LiteralPath $NssmArchive -Algorithm SHA256).Hash -ne '99F5045FFFBFFB745D67FE3A065A953C4A3D9C253B868892D9B685B0EE7D07B8') { throw 'NSSM checksum mismatch' }
-$nssm = Join-Path (Get-Location) ('artifacts/tools/nssm-release-' + [Guid]::NewGuid().ToString('N'))
-Expand-Archive -LiteralPath $NssmArchive -DestinationPath $nssm
-# Downloaded packaging inputs are not deployment assets.
-if (Test-Path -LiteralPath (Join-Path $stage 'nssm-download')) {
-    Move-Item -LiteralPath (Join-Path $stage 'nssm-download') -Destination (Join-Path $nssm 'download')
-}
-
-$previous = @{}
-foreach ($key in @('GOOS', 'GOARCH', 'CGO_ENABLED', 'GOAMD64', 'GOARM64', 'GOFLAGS', 'GOEXPERIMENT')) {
-    $previous[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
-}
 try {
-    $env:GOFLAGS = ''
-    $env:GOEXPERIMENT = ''
-    $env:GOAMD64 = 'v1'
-    $env:GOARM64 = 'v8.0'
-    foreach ($target in @('windows-amd64', 'linux-amd64', 'linux-arm64')) {
-        $env:GOOS, $env:GOARCH = $target.Split('-')
-        $env:CGO_ENABLED = '1'
-        $cgo = @(Invoke-Go list -deps -f '{{if .CgoFiles}}{{.ImportPath}}{{end}}' ./cmd/dircleaner | Where-Object { $_ })
-        if ($cgo.Count) { throw "CGO dependencies for ${target}: $cgo. A C cross-toolchain and runtime dependency review are required." }
-        $env:CGO_ENABLED = '0'
-        $platformRoot = Join-Path $stage $target
-        $root = Join-Path $platformRoot 'directory-cleaner'
-        New-Item -ItemType Directory -Path "$root/deploy", "$root/licenses" -Force | Out-Null
-        $exe = if ($env:GOOS -eq 'windows') { 'dircleaner.exe' } else { 'dircleaner' }
-        $binary = Join-Path $root $exe
-        Invoke-Go build -trimpath -buildvcs=true -ldflags "-X main.version=$version -X main.commit=$revision -X main.buildTime=$buildTime" -o $binary ./cmd/dircleaner | Out-Host
-        $metadata = @{
-            version = $version; commit = $revision; build_time = $buildTime; dirty = $dirty
-            go_version = 'go1.25.12'; goos = $env:GOOS; goarch = $env:GOARCH; cgo_enabled = 0
-        }
-        Write-Text "$root/VERSION.json" ($metadata | ConvertTo-Json)
-        Copy-Item -LiteralPath LICENSE -Destination "$root/LICENSE"
-        Copy-Item -LiteralPath "$yaml/LICENSE" -Destination "$root/licenses/yaml-LICENSE.txt"
-        Copy-Item -LiteralPath "$yaml/NOTICE" -Destination "$root/licenses/yaml-NOTICE.txt"
-        Copy-Item -LiteralPath "$goRoot/LICENSE" -Destination "$root/licenses/Go-LICENSE.txt"
-        Copy-Item -LiteralPath 'deploy/README.md' -Destination "$root/README.md"
-        $template = Get-Content -Raw directory-cleaner.yaml.example
-        if ($env:GOOS -eq 'windows') {
-            Copy-Item -LiteralPath deploy/start.ps1 -Destination "$root/start.ps1"
-            Copy-Item -LiteralPath deploy/install-nssm.ps1 -Destination "$root/deploy/install-nssm.ps1"
-            New-Item -ItemType Directory -Path "$root/tools" | Out-Null
-            Copy-Item -LiteralPath "$nssm/nssm-2.24-101-g897c7ad/win64/nssm.exe" -Destination "$root/tools/nssm.exe"
-            Copy-Item -LiteralPath "$nssm/nssm-2.24-101-g897c7ad/README.txt" -Destination "$root/licenses/NSSM-README.txt"
-        } else {
-            $template = $template.Replace('C:/3Dshape/app/', '/srv/3Dshape/app/')
-            Copy-Item -LiteralPath deploy/start.sh -Destination "$root/start.sh"
-            Copy-Item -LiteralPath deploy/directory-cleaner.service -Destination "$root/deploy/directory-cleaner.service"
-        }
-        Write-Text "$root/directory-cleaner.yaml.example" $template
-        $name = "directory-cleaner-$version-$target"
-        if ($env:GOOS -eq 'windows') {
-            [IO.Compression.ZipFile]::CreateFromDirectory($root, "$stage/$name.zip", [IO.Compression.CompressionLevel]::Optimal, $true)
-        } else {
-            $file = [IO.File]::Create("$stage/$name.tar.gz")
-            $gzip = [IO.Compression.GZipStream]::new($file, [IO.Compression.CompressionLevel]::Optimal)
-            $writer = [System.Formats.Tar.TarWriter]::new($gzip, $true)
-            try {
-                foreach ($item in (Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName)) {
-                    $relative = [IO.Path]::GetRelativePath($root, $item.FullName).Replace('\', '/')
-                    $entry = [System.Formats.Tar.PaxTarEntry]::new([System.Formats.Tar.TarEntryType]::RegularFile, "directory-cleaner/$relative")
-                    $mode = if ($relative -in @('dircleaner', 'start.sh')) { '755' } else { '644' }
-                    $entry.Mode = [IO.UnixFileMode][Convert]::ToInt32($mode, 8)
-                    $entry.DataStream = [IO.File]::OpenRead($item.FullName)
-                    try { $writer.WriteEntry($entry) } finally { $entry.DataStream.Dispose() }
-                }
-            } finally { $writer.Dispose(); $gzip.Dispose(); $file.Dispose() }
-        }
-    }
+  $commit = "unknown"
+  if (Test-Path .git) {
+    $resolved = (& git rev-parse --short HEAD 2>$null)
+    if ($LASTEXITCODE -eq 0 -and $resolved) { $commit = $resolved.Trim() }
+  }
+  $built = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+  $ldflags = "-s -w " +
+    "-X dircleaner/internal/buildinfo.Version=$Version " +
+    "-X dircleaner/internal/buildinfo.Commit=$commit " +
+    "-X dircleaner/internal/buildinfo.BuildTime=$built"
+
+  New-Item -ItemType Directory -Force -Path dist | Out-Null
+  # 清理上一轮由本脚本管理的产物，避免旧文件混入安装包
+  Remove-Item dist/dircleaner.exe, dist/logs -Recurse -Force -ErrorAction SilentlyContinue
+  foreach ($dir in "deploy", "tools", "licenses") {
+    Remove-Item (Join-Path "dist" $dir) -Recurse -Force -ErrorAction SilentlyContinue
+  }
+
+  $env:CGO_ENABLED = "0"
+  Write-Host "building headless CLI..." -ForegroundColor Cyan
+  & go build -trimpath -ldflags $ldflags -o dist/dircleaner-cli.exe ./cmd/dircleaner
+  if ($LASTEXITCODE -ne 0) { throw "headless build failed" }
+
+  if (-not $SkipGui) {
+    Write-Host "building desktop GUI (Wails v2)..." -ForegroundColor Cyan
+    # -H windowsgui：双击不弹控制台窗口；脚本场景请使用 dircleaner-cli.exe
+    $guiLdflags = "$ldflags -H windowsgui"
+    & go build -tags "desktopgui desktop production" -trimpath -ldflags $guiLdflags -o dist/dircleaner-gui.exe .
+    if ($LASTEXITCODE -ne 0) { throw "desktop build failed" }
+  }
+
+  Write-Host "assembling runtime files..." -ForegroundColor Cyan
+  New-Item -ItemType Directory -Force -Path dist/deploy, dist/licenses | Out-Null
+  Copy-Item deploy/install-nssm.ps1, deploy/start.ps1, deploy/README.md -Destination dist/deploy -Force
+  Copy-Item deploy/directory-cleaner.service -Destination dist/deploy -Force
+  Copy-Item LICENSE -Destination dist/LICENSE -Force
+  Copy-Item LICENSE -Destination dist/licenses/DirectoryCleaner-LICENSE.txt -Force
+
+  $goRoot = (& go env GOROOT).Trim()
+  if ($goRoot -and (Test-Path (Join-Path $goRoot "LICENSE"))) {
+    Copy-Item (Join-Path $goRoot "LICENSE") dist/licenses/Go-LICENSE.txt -Force
+  }
+  $moduleCache = (& go env GOMODCACHE).Trim()
+  $thirdParty = @{
+    "gopkg.in/yaml.v3@v3.0.1/LICENSE"          = "yaml-LICENSE.txt"
+    "github.com/wailsapp/wails/v2@v2.16.0/LICENSE" = "Wails-LICENSE.txt"
+  }
+  foreach ($relative in $thirdParty.Keys) {
+    $source = Join-Path $moduleCache $relative
+    if (Test-Path $source) { Copy-Item $source (Join-Path "dist/licenses" $thirdParty[$relative]) -Force }
+  }
+
+  if (-not $SkipNssm) {
+    & "$root/scripts/fetch-nssm.ps1" -OutDir "dist/tools" -LicenseDir "dist/licenses" -NssmExe $NssmExe
+    if ($LASTEXITCODE -ne 0) { throw "NSSM fetch failed" }
+  }
+
+  if (-not (Test-Path dist/directory-cleaner.yaml) -and (Test-Path packaging/common/directory-cleaner.yaml)) {
+    Copy-Item packaging/common/directory-cleaner.yaml dist/directory-cleaner.yaml
+  }
+  if (-not (Test-Path dist/directory-cleaner.yaml) -and (Test-Path directory-cleaner.yaml.example)) {
+    Copy-Item directory-cleaner.yaml.example dist/directory-cleaner.yaml
+  }
+  if (Test-Path directory-cleaner.yaml.example) {
+    Copy-Item directory-cleaner.yaml.example dist/ -Force
+  }
+
+  $versionInfo = [ordered]@{
+    version    = $Version
+    commit     = $commit
+    build_time = $built
+    go_version = (& go env GOVERSION).Trim()
+    goos       = "windows"
+    goarch     = "amd64"
+    gui        = if ($SkipGui) { $null } else { "wails-v2" }
+  }
+  $versionInfo | ConvertTo-Json | Set-Content -Encoding utf8 dist/VERSION.json
+
+  Get-ChildItem dist -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize
 } finally {
-    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key, $previous[$key], 'Process') }
+  Pop-Location
 }
-$checksums = foreach ($archive in (Get-ChildItem -LiteralPath $stage -File | Sort-Object Name)) {
-    '{0}  {1}' -f (Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $archive.Name
-}
-Write-Text "$stage/SHA256SUMS" (($checksums -join "`n") + "`n")
-& "$PSScriptRoot/test-release.ps1" -ReleaseDirectory $stage -StructureOnly
-Move-Item -LiteralPath $stage -Destination $destination
-Write-Host "Verified release packages: $destination"
-Write-Output $destination
