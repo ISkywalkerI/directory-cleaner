@@ -86,7 +86,7 @@ jobs:
           DISTRO: ${{ matrix.distro }}
         run: |
           bash scripts/test.sh
-          bash scripts/build.sh
+          VERSION="$APP_VERSION" bash scripts/build.sh
           VERSION="$APP_VERSION" bash packaging/linux/build-deb.sh
 
       - name: Verify deb (Linux)
