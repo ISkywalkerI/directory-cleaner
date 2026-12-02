@@ -47,3 +47,17 @@ jobs:
       - name: Run Linux gates
         if: runner.os == 'Linux'
         run: bash scripts/test.sh
+
+  # 分支保护要求名为 CI 的检查（沿用旧仓库约定）；聚合并强制所有原生作业成功。
+  ci:
+    name: CI
+    needs: [native]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify native matrix
+        env:
+          RESULT: ${{ needs.native.result }}
+        run: |
+          echo "native matrix result: $RESULT"
+          test "$RESULT" = "success"
