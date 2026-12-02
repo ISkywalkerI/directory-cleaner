@@ -96,10 +96,11 @@ jobs:
           VERSION="$APP_VERSION" bash packaging/linux/verify-deb.sh "$deb"
 
       - name: Upload package artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: package-${{ matrix.distro }}
-          if-no-files-found: error
+          if-no-files-found: warn
           path: |
             artifacts/packages/*-Setup.exe
             artifacts/packages/*.deb

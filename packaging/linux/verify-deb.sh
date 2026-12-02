@@ -32,9 +32,21 @@ echo "== install"
 sudo apt-get install -y "$DEB"
 
 echo "== verify binaries"
-test -x /opt/directory-cleaner/dircleaner-gui
-test -x /opt/directory-cleaner/dircleaner-cli
-test -L /usr/bin/directory-cleaner-cli
+dpkg -L directory-cleaner | sed -n '1,40p'
+for binary in /opt/directory-cleaner/dircleaner-gui /opt/directory-cleaner/dircleaner-cli; do
+  if [ ! -x "$binary" ]; then
+    echo "missing or not executable: $binary" >&2
+    ls -l "$binary" >&2 || true
+    exit 1
+  fi
+done
+if [ ! -L /usr/bin/directory-cleaner-cli ]; then
+  echo "missing symlink /usr/bin/directory-cleaner-cli" >&2
+  ls -l /usr/bin/directory-cleaner-cli >&2 || true
+  exit 1
+fi
+echo "CLI version output:"
+directory-cleaner-cli -version
 CLI_VERSION="$(directory-cleaner-cli -version)"
 grep -F "dircleaner-cli $VERSION" <<<"$CLI_VERSION"
 LDD_OUT="$(ldd /opt/directory-cleaner/dircleaner-gui || true)"
