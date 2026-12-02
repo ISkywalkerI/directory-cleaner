@@ -151,3 +151,76 @@ func TestLoadRejectsLegacyAuditLog(t *testing.T) {
 		t.Fatalf("legacy audit_log should be ignored in favor of default directory: %+v %v", cfg, err)
 	}
 }
+
+func TestSaveValidatesAndRoundTripsConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "directory-cleaner.yaml")
+	raw := Config{
+		Version:     1,
+		Defaults:    Defaults{DryRun: boolPointer(true), AuditLogDir: "logs"},
+		Directories: []Directory{{Name: "data", Path: "data", TriggerBytes: 10, TargetBytes: 4}},
+	}
+	if err := Save(path, raw); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadRaw(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := Resolve(loaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resolved.Directories) != 1 || resolved.Directories[0].Name != "data" || !resolved.Directories[0].DryRun {
+		t.Fatalf("unexpected resolved config: %+v", resolved)
+	}
+}
+
+func TestSaveRejectsInvalidConfigWithoutReplacingFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "directory-cleaner.yaml")
+	original := []byte("existing config\n")
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	invalid := Config{Version: 1, Directories: []Directory{{Path: "data", TriggerBytes: 5, TargetBytes: 5}}}
+	if err := Save(path, invalid); err == nil {
+		t.Fatal("invalid config was saved")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(original) {
+		t.Fatalf("existing config changed: %q", got)
+	}
+}
+
+func TestSaveBytesPreservesCommentsAndUnknownFields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "directory-cleaner.yaml")
+	data := []byte("# operator note\nversion: 1\ncustom_extension: keep\ndirectories:\n- name: data\n  path: data\n  trigger_bytes: 10\n  target_bytes: 4\n")
+	if err := SaveBytes(path, data); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(data) {
+		t.Fatalf("config text changed:\n%s", got)
+	}
+}
+
+func TestSetDirectoryPathPreservesUnrelatedYAML(t *testing.T) {
+	data := []byte("# note\nversion: 1\ncustom_extension: keep\ndirectories:\n- name: data\n  path: data\n  trigger_bytes: 10\n  target_bytes: 4\n")
+	updated, err := SetDirectoryPath(data, 0, `C:\Data Files`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Parse(updated); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(updated), "# note") || !strings.Contains(string(updated), "custom_extension: keep") || !strings.Contains(string(updated), `path: "C:\\Data Files"`) {
+		t.Fatalf("unrelated YAML was not preserved:\n%s", updated)
+	}
+}
+
+func boolPointer(value bool) *bool { return &value }

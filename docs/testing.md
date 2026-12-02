@@ -7,11 +7,12 @@
 | 配置和内部清理 | `go test ./...` | 默认预演、继承/覆盖、字节范围、非法配置、触发阈值、递归、旧文件优先、目标停止、年龄、稳定性、删除前复核、取消、符号链接和 JSONL 审计通过 |
 | 真实 CLI | 同一 Go 测试命令 | 编译真实二进制，验证默认预演、`-dry-run`/`-execute`、配置删除、错误退出码、Unicode/空格路径、重复扫描；Windows 真实 Ctrl+Break、Ubuntu SIGINT 均须在 5 秒内正常退出 |
 | Windows 原生 | `pwsh -File scripts/test.ps1` | Windows Server 2022 amd64、Windows 11 ARM64 + Go 1.25.12；格式、PowerShell 脚本语法、依赖校验、vet、测试、覆盖率和原生构建；真实文件锁保护通过 |
-| Ubuntu 原生 | `bash scripts/test.sh` | Ubuntu 22.04/24.04 amd64 与 ARM64 + Go 1.25.12，额外 Ubuntu 22.04 amd64 + Go 1.21.13；包括权限、FIFO 和 race 检查 |
+| Ubuntu 原生 | `bash scripts/test.sh` | Ubuntu 22.04/24.04 amd64 与 ARM64 + Go 1.25.12；包括权限、FIFO 和 race 检查 |
+| 桌面 GUI | `go build -tags desktopgui ./cmd/dircleaner-gui`；CI 发布构建 | Windows amd64、Linux amd64/arm64 使用原生 runner、CGO 和平台图形开发库构建 GUI；Windows ARM64 runner 运行 CLI 测试，不构建桌面 GUI |
 | Windows 服务 | 管理员 `pwsh -File scripts/test-nssm.ps1 -Nssm <nssm.exe路径>` | 在 Windows Server 2022 实际安装唯一临时 NSSM 服务，验证预演、stop/start/restart、崩溃后恢复、优雅取消、真实删除、卸载；禁用窗口/线程消息和强制终止兜底，子进程必须退出码 0 |
 | Ubuntu 服务 | `sudo bash scripts/test-systemd.sh` | 在 Ubuntu 22.04/24.04 amd64 与 ARM64 实际安装仓库 unit（只替换测试路径和专用账号），验证 enable、启动、停止、重启、异常恢复、取消审计、真实删除和卸载；必须使用真实 systemd，停止后退出状态和 Result 均正常 |
 | 可选交叉编译 | 本地脚本的 `-CrossCompile` 或 `--cross-compile` 参数 | Windows/Linux × amd64/arm64 全部编译成功；CI 对这些系统架构使用原生 runner 验证 |
-| 发布包 | `pwsh -File scripts/build.ps1` 和 `pwsh -File scripts/test-release.ps1 -ReleaseDirectory <版本目录>` | 三目标架构、静态 Linux、CGO、版本、SHA256、严格文件清单、tar 执行权限通过；本机包解压后版本查询、启动预演、空格路径、任意工作目录、配置和审计保留通过 |
+| 发布包 | `pwsh -File scripts/build.ps1` 和 `pwsh -File scripts/test-release.ps1 -ReleaseDirectory <版本目录>` | Windows amd64、Linux amd64/arm64 三目标包包含 CLI 与独立 GUI；CLI 静态构建，GUI 原生 CGO 构建；版本、SHA256、严格文件清单、tar 执行权限通过；本机包解压后 CLI 版本查询和预演通过 |
 | 合并门禁 | GitHub Actions `CI` | 所有矩阵作业 success；失败、取消和跳过作业均不能放行 |
 
 脚本只检查格式；需要修正时执行 `gofmt`。不设覆盖率百分比门槛，报告用于发现遗漏。测试使用独立临时目录和审计日志目录。`-count=1` 避免缓存掩盖本次结果，单次测试超时 3 分钟。JSONL 测试报告包含用例输出与 pass/fail/skip，覆盖率在 `artifacts/coverage.out`；CI 保留报告 14 天。

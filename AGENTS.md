@@ -12,7 +12,7 @@ Directory Cleaner is a cross-platform Go CLI and service that removes old files 
 
 ## Build, Test, and Development Commands
 
-Use Go 1.21 or later. Run commands from the repository root:
+Use Go 1.22 or later. Building the desktop GUI also requires a C compiler and platform graphics development libraries. Run commands from the repository root:
 
 ```text
 go mod download
@@ -25,7 +25,7 @@ go fmt ./...
 
 These download dependencies, build the CLI, run tests, report coverage, check common mistakes, and format Go files, respectively. The binary is `dircleaner.exe` on Windows and `dircleaner` elsewhere.
 
-The complete local gates are `pwsh -File scripts/test.ps1 -CrossCompile` on Windows and `bash scripts/test.sh --cross-compile` on Ubuntu. Reports are written to `artifacts/` (ignored by Git). Ubuntu also runs the race detector. Scripts check formatting without changing files.
+The complete local gates are `pwsh -File scripts/test.ps1 -CrossCompile` on Windows and `bash scripts/test.sh --cross-compile` on Ubuntu. Reports are written to `artifacts/` (ignored by Git). Ubuntu also runs the race detector. Scripts check formatting without changing files. Desktop GUI release builds use native Windows amd64 and Linux amd64/arm64 runners because the GUI requires CGO.
 
 Release packages require Go 1.25.12 and PowerShell 7.4 or later. Build and verify them from the repository root with `pwsh -NoProfile -File scripts/build.ps1` and `pwsh -NoProfile -File scripts/test-release.ps1 -ReleaseDirectory <version-directory>`.
 
@@ -55,7 +55,7 @@ Use `gofmt` formatting with tabs. Keep package names lowercase, exported identif
 
 Use Go's standard `testing` package with descriptive `TestXxx` functions. Use `t.TempDir()` for filesystem fixtures; never test deletion against real data. Cover configuration validation and cleanup safeguards when changing those paths. Platform-dependent tests may skip when a required capability, such as symlink creation, is unavailable. No numeric coverage threshold is configured.
 
-For substantial changes to behavior, concurrency, dependencies, platform code or deployment, add relevant regression tests and pass the complete local gate on the current host plus all GitHub Actions matrix jobs before deployment. Required check `CI` runs native tests on Windows Server 2022 amd64, Windows 11 ARM64, Ubuntu 22.04/24.04 amd64 and ARM64 with Go 1.25.12, plus Ubuntu 22.04 amd64 with Go 1.21.13. Cross-compilation is an optional local-gate check, not a CI matrix job. Use a PR after bootstrap; `main` requires `CI` before merging.
+For substantial changes to behavior, concurrency, dependencies, platform code or deployment, add relevant regression tests and pass the complete local gate on the current host plus all GitHub Actions matrix jobs before deployment. Required check `CI` runs native tests on Windows Server 2022 amd64, Windows 11 ARM64, Ubuntu 22.04/24.04 amd64 and ARM64 with Go 1.25.12. Desktop GUI builds run natively on Windows amd64 and Linux amd64/arm64. Cross-compilation is an optional local-gate check, not a CI matrix job. Use a PR after bootstrap; `main` requires `CI` before merging.
 
 Changes to deletion, stability or platform access must pass the real-binary CLI tests and cleaner safeguards. Dependency updates must include `go.sum` and pass `go mod verify`. Record platform, Go version, commands, results and capability skips in the handoff/PR. A skipped test is not evidence for the skipped capability; cross compilation is not runtime validation. Do not claim deployment readiness if a required job is failing or unexecuted.
 

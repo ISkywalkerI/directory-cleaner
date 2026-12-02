@@ -15,9 +15,6 @@ jobs:
       matrix:
         os: [windows-2022, windows-11-arm, ubuntu-22.04, ubuntu-24.04, ubuntu-22.04-arm, ubuntu-24.04-arm]
         go: ['1.25.12']
-        include:
-          - os: ubuntu-22.04
-            go: '1.21.13'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -28,6 +25,19 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
           cache: true
+      - name: Install Windows GUI compiler
+        if: matrix.os == 'windows-2022'
+        shell: pwsh
+        run: |
+          choco install mingw --yes --no-progress
+          $gcc = Get-ChildItem "$env:ChocolateyInstall/lib" -Filter gcc.exe -File -Recurse | Select-Object -First 1
+          if (-not $gcc) { throw 'MinGW GCC was not installed.' }
+          $env:PATH = "$($gcc.DirectoryName);$env:PATH"
+          "CC=$($gcc.FullName)" | Add-Content $env:GITHUB_ENV
+          "PATH=$env:PATH" | Add-Content $env:GITHUB_ENV
+      - name: Install Linux GUI compiler dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y gcc libgl1-mesa-dev xorg-dev
       - name: Windows tests
         if: runner.os == 'Windows'
         shell: pwsh
@@ -35,22 +45,38 @@ jobs:
       - name: Ubuntu tests and race detector
         if: runner.os == 'Linux'
         run: bash scripts/test.sh
+      - name: Build native desktop GUI
+        if: matrix.os != 'windows-11-arm'
+        shell: pwsh
+        run: |
+          $env:CGO_ENABLED = '1'
+          $arch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant().Replace('x64', 'amd64')
+          $target = if ($IsWindows) { 'windows-amd64' } else { "linux-$arch" }
+          $exe = if ($IsWindows) { 'artifacts/dircleaner-gui.exe' } else { 'artifacts/dircleaner-gui' }
+          go build -tags desktopgui -o $exe ./cmd/dircleaner-gui
+          if ($LASTEXITCODE -ne 0) { throw "GUI build failed for $target" }
       - name: Build and verify release packages
         if: matrix.go == '1.25.12' && matrix.os != 'windows-11-arm'
         shell: pwsh
         run: |
-          ./scripts/build.ps1 | Set-Content artifacts/release-path.txt
+          $arch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant().Replace('x64', 'amd64')
+          $target = if ($IsWindows) { 'windows-amd64' } else { "linux-$arch" }
+          ./scripts/build.ps1 -Target $target | Set-Content artifacts/release-path.txt
           if (-not $?) { throw 'Release build failed' }
-          ./scripts/test-release.ps1 -ReleaseDirectory (Get-Content artifacts/release-path.txt)
+          $release = Get-Content artifacts/release-path.txt
+          ./scripts/test-release.ps1 -ReleaseDirectory $release -Target $target
+          $part = Join-Path 'artifacts/release-parts' $target
+          New-Item -ItemType Directory -Path $part -Force | Out-Null
+          Copy-Item -LiteralPath (Join-Path $release "$target/directory-cleaner") -Destination $part -Recurse
+          Copy-Item -LiteralPath (Join-Path $release 'SHA256SUMS') -Destination $part
+          $version = Split-Path -Leaf $release
+          Get-ChildItem -LiteralPath $release -File -Filter "directory-cleaner-$version-$target.*" | Copy-Item -Destination $part
       - name: Keep release packages
-        if: matrix.go == '1.25.12' && matrix.os != 'windows-11-arm'
+        if: matrix.go == '1.25.12' && (matrix.os == 'windows-2022' || matrix.os == 'ubuntu-22.04' || matrix.os == 'ubuntu-22.04-arm')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ matrix.os }}
-          path: |
-            artifacts/releases/*/*.zip
-            artifacts/releases/*/*.tar.gz
-            artifacts/releases/*/SHA256SUMS
+          path: artifacts/release-parts
           if-no-files-found: error
           retention-days: 14
       - name: Windows NSSM service acceptance
@@ -107,8 +133,12 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          gh run download "$GITHUB_RUN_ID" --name release-windows-2022 --dir assets
-          cd "$(dirname "$(find assets -name SHA256SUMS -print -quit)")"
+          gh run download "$GITHUB_RUN_ID" --name release-windows-2022 --dir artifacts/release-download
+          gh run download "$GITHUB_RUN_ID" --name release-ubuntu-22.04 --dir artifacts/release-download
+          gh run download "$GITHUB_RUN_ID" --name release-ubuntu-22.04-arm --dir artifacts/release-download
+          pwsh -NoProfile -File scripts/assemble-release.ps1 -InputDirectory artifacts/release-download > artifacts/release-path.txt
+          release=$(cat artifacts/release-path.txt | tail -n 1)
+          cd "$release"
           sha256sum -c SHA256SUMS
           gh release create "$RELEASE_TAG" --verify-tag --generate-notes --draft ./*.zip ./*.tar.gz SHA256SUMS
           gh release edit "$RELEASE_TAG" --draft=false

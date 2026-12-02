@@ -7,10 +7,9 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
-	"sync"
 	"syscall"
 
-	"directory-cleaner/internal/cleaner"
+	"directory-cleaner/internal/app"
 	"directory-cleaner/internal/config"
 )
 
@@ -40,30 +39,15 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	var override *bool
 	if *dryRun || *execute {
-		for i := range cfg.Directories {
-			cfg.Directories[i].DryRun = *dryRun
-		}
+		value := *dryRun
+		override = &value
 	}
-	logger, err := cleaner.NewLogger(cfg.AuditLogDir, cfg.AuditLogMaxBytes)
-	if err != nil {
+	if err := app.Run(ctx, cfg, *once, override); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	defer logger.Close()
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
-	scanner := cleaner.NewScanner(logger)
-	if *once {
-		for _, dir := range cfg.Directories {
-			scanner.RunOnce(ctx, dir)
-		}
-		return
-	}
-	var wg sync.WaitGroup
-	for _, dir := range cfg.Directories {
-		wg.Add(1)
-		go func(d config.ResolvedDirectory) { defer wg.Done(); scanner.Run(ctx, d) }(dir)
-	}
-	wg.Wait()
 }

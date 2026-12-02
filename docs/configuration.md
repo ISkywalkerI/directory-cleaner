@@ -2,6 +2,8 @@
 
 配置使用 YAML，顶层包含 `version`、`defaults` 和 `directories`。可从仓库中的 [`directory-cleaner.yaml.example`](../directory-cleaner.yaml.example) 复制模板；目录级设置覆盖 `defaults` 中的同名设置。
 
+发布包内的 `dircleaner-gui` 可创建、打开、编辑、验证和保存 v1 YAML。配置编辑器保留所有受支持字段；目录路径选择器会更新当前选中的目录项。GUI 不改变配置格式，保存的文件也可继续用于 CLI、启动脚本和服务。
+
 ```yaml
 version: 1
 

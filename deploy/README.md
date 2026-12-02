@@ -30,6 +30,8 @@ editor directory-cleaner.yaml
 ./start.sh
 ```
 
+发布包也包含独立桌面 GUI，可在包目录运行 `.\dircleaner-gui.exe`（Windows）或 `./dircleaner-gui`（Linux）。GUI 可创建、打开、编辑、验证和保存 YAML 配置，控制单次或连续扫描，查看 JSONL 审计，并管理 NSSM/systemd 服务。选择实际删除模式时，界面会先列出受影响的配置目录并要求确认。Linux 桌面需要可用的图形会话及 Fyne 所需的 X11/Wayland、OpenGL 运行库；服务安装与生命周期变更会通过系统授权提示执行。Linux systemd 服务按界面提供的用户和组运行，安装前需保证其能读配置、访问清理目录并写审计目录。
+
 Windows 的 `-ExecutionPolicy Bypass` 仅作用于当前启动进程，不修改机器策略；应先核对发布包 SHA256，现场组策略仍可能禁止运行脚本，此时可在包目录直接执行二进制。
 
 启动脚本将工作目录固定为包目录，透传全部参数并保留退出码；从其他目录启动也使用包内默认配置。`-config` 和 YAML 中的相对路径相对于此工作目录。直接调用 `dircleaner.exe` 时，相对路径相对于当前工作目录，因此请先进入 `directory-cleaner` 安装目录再启动；通过本项目的 NSSM 安装脚本启动服务时，脚本会将工作目录设为安装目录，无需额外处理。

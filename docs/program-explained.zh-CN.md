@@ -688,15 +688,15 @@ Linux unit 设置专用 `directory-cleaner` 用户、工作目录、配置路径
 
 ### 16.2 为什么运行机器不必安装 Go
 
-Go 是构建源码的工具链。发布包已经包含编译后的程序，目标机运行二进制不需要重新编译。发布脚本对三个打包目标关闭 CGO，检查依赖和二进制格式，并把 YAML 库等 Go 依赖编译进程序。
+Go 是构建源码的工具链。发布包已经包含编译后的程序，目标机运行二进制不需要重新编译。CLI 对三个打包目标关闭 CGO，桌面 GUI 使用 CGO 和平台图形库，由原生 runner 构建。运行 Linux GUI 还需要目标机提供 Fyne 所需的图形、X11/Wayland 运行库。
 
 当前关系是：
 
 | 范围 | 目标 |
 | --- | --- |
 | 发布包 | Windows amd64、Linux amd64、Linux arm64 |
-| CI 原生构建与运行验证 | Windows Server 2022 amd64、Windows 11 ARM64、Ubuntu 22.04/24.04 amd64 与 ARM64 |
-| Go 兼容性 | 常规源码最低 Go 1.21；当前主测试/发布工具链固定 Go 1.25.12，CI 另有 Go 1.21.13 作业 |
+| CI 原生构建与运行验证 | CLI 与服务在 Windows Server 2022 amd64、Windows 11 ARM64、Ubuntu 22.04/24.04 amd64 与 ARM64 测试；GUI 在 Windows amd64、Ubuntu amd64 与 ARM64 原生构建 |
+| Go 兼容性 | 源码最低 Go 1.22；CI 测试与发布工具链固定 Go 1.25.12 |
 
 交叉编译只证明能生成对应平台文件。当前 CI 在 Windows 和 Linux ARM64 runner 上原生构建并运行程序；目标机器的账号、权限和服务启动行为仍需按部署环境验收。
 

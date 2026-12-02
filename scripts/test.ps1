@@ -16,6 +16,14 @@ $sources = Get-ChildItem cmd,internal -Filter '*.go' -File -Recurse
 $unformatted = & gofmt -l @($sources.FullName)
 if ($LASTEXITCODE -ne 0 -or $unformatted) { throw "Run gofmt on: $unformatted" }
 Invoke-Go vet ./...
+$previousCGO = $env:CGO_ENABLED
+try {
+    $env:CGO_ENABLED = '0'
+    Invoke-Go vet -tags desktopgui ./internal/gui
+    Invoke-Go test -tags desktopgui -timeout 90s ./internal/gui
+} finally {
+    $env:CGO_ENABLED = $previousCGO
+}
 foreach ($script in (Get-ChildItem scripts,deploy -Filter '*.ps1' -File -Recurse)) {
     $parseTokens = $null
     $parseErrors = $null

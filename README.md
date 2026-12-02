@@ -10,7 +10,23 @@ Windows 和 Linux 使用同一份 YAML 配置。清理前可预演并查看审�
 
 ## 快速开始
 
-从 [GitHub Releases](https://github.com/ISkywalkerI/directory-cleaner/releases) 下载对应系统的发布包并解压。首次运行时复制配置模板，修改要监控的目录和容量阈值，保持 `dry_run: true`，然后执行一次预演。
+从 [GitHub Releases](https://github.com/ISkywalkerI/directory-cleaner/releases) 下载对应系统的发布包并解压。首次使用可启动桌面 GUI，创建配置、选择目录并预演清理；也可继续使用 YAML 与命令行脚本。
+
+Windows：
+
+```powershell
+.\dircleaner-gui.exe
+```
+
+Ubuntu：
+
+```bash
+./dircleaner-gui
+```
+
+GUI 提供配置编辑与验证、单次或连续扫描、预演与删除确认、JSONL 审计查看，以及 NSSM/systemd 服务管理。服务变更会请求系统权限。实际删除前会列出受影响的目录。
+
+命令行入口保持不变。首次使用时可复制配置模板并预演：
 
 Windows PowerShell：
 
@@ -52,7 +68,9 @@ vi directory-cleaner.yaml
 
 ## 开发和测试
 
-源码开发需要 Go 1.21+。在仓库根目录运行本机测试：
+源码开发需要 Go 1.22+。构建桌面 GUI 还需要 C 编译器和平台图形开发依赖。在仓库根目录运行本机测试：
+
+GUI 开发构建使用 `go build -tags desktopgui ./cmd/dircleaner-gui`；不加 `desktopgui` 标签会构建提示用 stub。Windows/Linux 发布流程使用对应原生 runner 构建正式 GUI。
 
 ```powershell
 pwsh -File scripts/test.ps1

@@ -84,10 +84,123 @@ func Load(path string) (ResolvedConfig, error) {
 	if err != nil {
 		return ResolvedConfig{}, fmt.Errorf("read config: %w", err)
 	}
+	return LoadBytes(data)
+}
+
+func LoadBytes(data []byte) (ResolvedConfig, error) {
+	raw, err := Parse(data)
+	if err != nil {
+		return ResolvedConfig{}, err
+	}
+	return Resolve(raw)
+}
+
+func Parse(data []byte) (Config, error) {
 	var raw Config
 	if err := yaml.Unmarshal(data, &raw); err != nil {
-		return ResolvedConfig{}, fmt.Errorf("parse config: %w", err)
+		return Config{}, fmt.Errorf("parse config: %w", err)
 	}
+	if _, err := Resolve(raw); err != nil {
+		return Config{}, err
+	}
+	return raw, nil
+}
+
+func LoadRaw(path string) (Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, fmt.Errorf("read config: %w", err)
+	}
+	raw, err := Parse(data)
+	if err != nil {
+		return Config{}, err
+	}
+	return raw, nil
+}
+
+func Save(path string, raw Config) error {
+	data, err := Marshal(raw)
+	if err != nil {
+		return err
+	}
+	return SaveBytes(path, data)
+}
+
+func SaveBytes(path string, data []byte) error {
+	if _, err := LoadBytes(data); err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	file, err := os.CreateTemp(dir, ".directory-cleaner-*.yaml")
+	if err != nil {
+		return fmt.Errorf("create temporary config: %w", err)
+	}
+	tempPath := file.Name()
+	defer os.Remove(tempPath)
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		return fmt.Errorf("write config: %w", err)
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		return fmt.Errorf("sync config: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("close config: %w", err)
+	}
+	if err := os.Rename(tempPath, path); err != nil {
+		return fmt.Errorf("replace config: %w", err)
+	}
+	return nil
+}
+
+func Marshal(raw Config) ([]byte, error) {
+	data, err := yaml.Marshal(raw)
+	if err != nil {
+		return nil, fmt.Errorf("encode config: %w", err)
+	}
+	if _, err := LoadBytes(data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func SetDirectoryPath(data []byte, index int, path string) ([]byte, error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("config must be a YAML mapping")
+	}
+	root := document.Content[0]
+	var directories *yaml.Node
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == "directories" {
+			directories = root.Content[i+1]
+			break
+		}
+	}
+	if directories == nil || directories.Kind != yaml.SequenceNode || index < 0 || index >= len(directories.Content) {
+		return nil, fmt.Errorf("directory index %d is unavailable", index)
+	}
+	entry := directories.Content[index]
+	if entry.Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("directory entry %d must be a mapping", index)
+	}
+	for i := 0; i+1 < len(entry.Content); i += 2 {
+		if entry.Content[i].Value == "path" {
+			entry.Content[i+1].Value = path
+			entry.Content[i+1].Tag = "!!str"
+			entry.Content[i+1].Style = yaml.DoubleQuotedStyle
+			return yaml.Marshal(&document)
+		}
+	}
+	entry.Content = append(entry.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "path"}, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: path, Style: yaml.DoubleQuotedStyle})
+	return yaml.Marshal(&document)
+}
+
+func Resolve(raw Config) (ResolvedConfig, error) {
 	if raw.Version != 1 {
 		return ResolvedConfig{}, fmt.Errorf("unsupported config version %d", raw.Version)
 	}

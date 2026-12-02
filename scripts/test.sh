@@ -11,6 +11,8 @@ if [[ -n "$unformatted" ]]; then
     exit 1
 fi
 go vet ./...
+CGO_ENABLED=0 go vet -tags desktopgui ./internal/gui
+CGO_ENABLED=0 go test -tags desktopgui -timeout=90s ./internal/gui
 go test -count=1 -timeout=3m -json -coverprofile=artifacts/coverage.out ./... | tee artifacts/tests.jsonl
 go tool cover -func=artifacts/coverage.out
 go test -race -count=1 -timeout=3m -json ./... | tee artifacts/race.jsonl
