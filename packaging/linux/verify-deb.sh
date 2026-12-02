@@ -25,7 +25,7 @@ done
 
 if command -v lintian >/dev/null 2>&1; then
   echo "== lintian"
-  lintian --fail-on error --no-tag-display-limit "$DEB"
+  lintian --fail-on error --tag-display-limit 0 "$DEB"
 fi
 
 echo "== install"

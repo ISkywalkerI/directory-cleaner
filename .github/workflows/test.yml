@@ -32,7 +32,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libgtk-3-dev desktop-file-utils
+          sudo apt-get install -y build-essential pkg-config libgtk-3-dev desktop-file-utils lintian
           if [ "${{ matrix.os }}" = "ubuntu-24.04" ]; then
             sudo apt-get install -y libwebkit2gtk-4.1-dev
           else
@@ -47,6 +47,15 @@ jobs:
       - name: Run Linux gates
         if: runner.os == 'Linux'
         run: bash scripts/test.sh
+
+      - name: Package deb and run lintian
+        if: runner.os == 'Linux'
+        env:
+          DISTRO: ${{ matrix.os == 'ubuntu-24.04' && 'ubuntu24.04' || 'ubuntu22.04' }}
+        run: |
+          bash scripts/build.sh
+          VERSION=0.0.0-test bash packaging/linux/build-deb.sh
+          lintian --fail-on error --tag-display-limit 0 artifacts/packages/*.deb
 
   # 分支保护要求名为 CI 的检查（沿用旧仓库约定）；聚合并强制所有原生作业成功。
   ci:
