@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(id -u) == 0 ]] || { echo 'systemd acceptance requires root' >&2; exit 1; }
 [[ $(cat /proc/1/comm) == systemd ]] || { echo 'A running systemd host is required' >&2; exit 1; }
-exe=$(realpath "${1:-artifacts/dircleaner}")
+exe=$(realpath "${1:-artifacts/dircleaner-cli}")
 report=$(realpath -m artifacts/systemd)
 mkdir -p "$report"
 root=$(mktemp -d /opt/directory-cleaner-acceptance.XXXXXXXX)
@@ -75,8 +75,8 @@ useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$user"
 user_created=true
 chmod 755 "$root"
 mkdir "$root/data" "$root/logs"
-cp "$exe" "$root/dircleaner"
-chmod 755 "$root/dircleaner"
+cp "$exe" "$root/dircleaner-cli"
+chmod 755 "$root/dircleaner-cli"
 for pair in 'old 3' 'middle 2' 'new 1'; do
     read -r file hours <<<"$pair"
     printf 1234 >"$root/data/$file"

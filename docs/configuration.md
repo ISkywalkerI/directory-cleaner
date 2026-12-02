@@ -1,6 +1,6 @@
 # 配置参考
 
-配置使用 YAML，顶层包含 `version`、`defaults` 和 `directories`。可从仓库中的 [`directory-cleaner.yaml.example`](../directory-cleaner.yaml.example) 复制模板；目录级设置覆盖 `defaults` 中的同名设置。
+配置文件是 YAML，默认路径 `directory-cleaner.yaml`。GUI 与 CLI 读取同一份文件，校验规则完全一致。
 
 ```yaml
 version: 1
@@ -12,56 +12,75 @@ defaults:
   max_workers: 1
   dry_run: true
   audit_log_dir: logs
+  audit_log_max_bytes: 10MB
 
 directories:
   - name: rundata
-    path: C:/data/rundata
+    path: C:/3Dshape/app/rundata
     trigger_bytes: 100GB
     target_bytes: 80GB
 ```
 
-## 参数
+## 顶层字段
 
-| 参数 | 说明 |
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `version` | 整数 | 是 | 必须为 `1` |
+| `defaults` | 映射 | 否 | 所有目录的公共默认值 |
+| `directories` | 列表 | 是 | 至少一个目录 |
+
+## defaults
+
+| 字段 | 默认值 | 校验 | 说明 |
+| --- | --- | --- | --- |
+| `scan_interval` | `5m` | 可解析且 `> 0` | 连续运行时的扫描周期；程序启动后会立即扫描一次 |
+| `stable_for` | `2m` | 可解析且 `>= 0` | 删除前的统一观察时间，`0s` 表示不等待（仍会复核） |
+| `min_age` | `10m` | 可解析且 `>= 0` | 文件最后修改时间至少早于该值才会进入清理检查 |
+| `max_workers` | `1` | `>= 1` | 稳定性检查的并发数，不控制删除并发 |
+| `dry_run` | `true` | 布尔 | 预演：只记录计划，不真正删除 |
+| `audit_log_dir` | `logs` | 非空 | 审计日志目录，相对路径以程序工作目录为基准 |
+| `audit_log_max_bytes` | `10MB` | `>= 0` | 单个日志文件上限，`0` 表示不轮转 |
+
+## directories[]
+
+| 字段 | 必填 | 校验 | 说明 |
+| --- | --- | --- | --- |
+| `name` | 否 | 全局唯一，缺省为 `directory-N` | 审计日志中的目录标识 |
+| `path` | 是 | 非空 | 递归扫描的根目录，不跟随符号链接 |
+| `trigger_bytes` | 是 | `> 0` 且 `> target_bytes` | 目录普通文件总量严格超过该值才触发清理 |
+| `target_bytes` | 是 | `>= 0` 且 `< trigger_bytes` | 清理到该值以下即停止 |
+| `scan_interval` | 否 | 留空继承；非空时 `> 0` | 覆盖 defaults |
+| `stable_for` | 否 | 留空继承；非空时 `>= 0` | 覆盖 defaults |
+| `min_age` | 否 | 留空继承；非空时 `>= 0` | 覆盖 defaults |
+| `max_workers` | 否 | 留空或 `0` 继承；非空时 `>= 1` | 覆盖 defaults |
+| `dry_run` | 否 | 布尔 | 覆盖 defaults；GUI 中显示为「继承 / 预演 / 真实删除」三态 |
+
+## 值格式
+
+- **容量**：字节数或 `KB` `MB` `GB` `TB` 后缀（大小写不敏感，允许小数），例如 `512MB`、`1.5TB`。1024 进制。
+- **时长**：Go duration，例如 `30s`、`5m`、`1h30m`、`500ms`。
+- 保存时容量统一写回人类可读形式（`100GB` 不会变成 `107374182400`）。
+
+## 继承规则
+
+目录字段为空（字符串 `""`、整数 `0`、`dry_run` 缺省）时使用 `defaults` 的值。注意 `max_workers: 0` 表示继承，而 `stable_for: 0s` 是有效的显式值。
+
+## 运行模式优先级
+
+`-dry-run` / `-execute` 高于 YAML，并作用于所有目录；GUI 的「强制预演 / 真实删除」等价于这两个参数，二者不能同时生效。
+
+## 路径解析
+
+相对路径以**程序启动时的工作目录**为基准。桌面模式启动时会切换到程序所在目录，因此 `logs` 与 `.` 都相对于安装目录；界面会显示解析后的绝对路径。服务运行时建议在配置中使用绝对路径。
+
+## 审计日志
+
+`audit_log_dir` 下的 `dir-cleaner-YYYYMMDD-HHMMSS.jsonl`，每行一个事件：
+
+| action | 含义 |
 | --- | --- |
-| `version` | 配置格式版本，必须是 `1`。 |
-| `defaults` | 所有目录的公共默认设置，可由目录项覆盖。 |
-| `directories` | 至少包含一个目录。每个目录独立统计容量和执行清理。 |
-| `name` | 审计日志中的目录标识，不能重复；省略时自动生成 `directory-1`、`directory-2` 等名称。 |
-| `path` | 要递归扫描的根目录，必须填写。程序只处理普通文件，不跟随符号链接。 |
-| `scan_interval` | 连续运行时的扫描间隔，启动后立即扫描一次；必须大于 `0`。 |
-| `stable_for` | 一轮候选文件的统一稳定性观察时长；不能为负数。`0s` 跳过等待，但仍执行复核和访问检查。 |
-| `min_age` | 文件进入清理检查前必须达到的最小未修改时长；不能为负数。`0s` 不设年龄门槛。 |
-| `max_workers` | 稳定性检查的并发 worker 数，至少为 `1`；删除仍按顺序执行。 |
-| `dry_run` | 是否只预演。默认 `true`；命令行 `-dry-run` 或 `-execute` 可覆盖所有目录。 |
-| `audit_log_dir` | JSONL 审计日志目录，默认 `logs`。相对路径相对于程序启动时的工作目录。该目录中的旧日志也参与普通清理规则。 |
-| `audit_log_max_bytes` | 活动日志轮转阈值，默认 `10MB`；`0` 表示不轮转，只能在 `defaults` 中配置。 |
-| `trigger_bytes` | 目录普通文件大小合计必须严格超过此值才触发清理。 |
-| `target_bytes` | 触发后希望达到的剩余容量。必须满足 `trigger_bytes > target_bytes >= 0`。 |
+| `scan` | 一次扫描的起点（目录低于触发线时只有这一条） |
+| `delete` | 单个文件的计划或删除记录（`reason: dry_run` 表示预演） |
+| `summary` | 本轮汇总：`current_bytes`、`planned_*`、`deleted_*`、`skipped_files` |
 
-## 时间与容量
-
-时间使用 Go duration 格式，数字后必须跟单位：
-
-| 示例 | 含义 |
-| --- | --- |
-| `500ms` | 500 毫秒 |
-| `30s` | 30 秒 |
-| `5m` | 5 分钟 |
-| `2h` | 2 小时 |
-| `24h` | 24 小时 |
-
-容量支持字节数字以及 `KB`、`MB`、`GB`、`TB` 后缀，按 1024 进位；后缀不区分大小写，也支持小数，例如 `1.5GB`。`KiB`、`MiB` 等写法不支持。
-
-## 清理规则与预演
-
-```yaml
-trigger_bytes: 100GB
-target_bytes: 80GB
-```
-
-目录普通文件总量必须**大于** `100GB` 才会触发。触发后，程序按最后修改时间从旧到新复核候选文件，并删除完整文件，尝试将估算剩余容量降至不高于 `80GB`。由于删除整个文件，容量可能低于目标；如果候选文件未通过复核或删除失败，容量也可能仍高于目标。`min_age` 和 `stable_for` 是删除保护条件，不会单独触发清理。
-
-首次运行时保持 `dry_run: true`，查看 `audit_log_dir` 中的 `delete` 和 `summary` 事件，确认路径、候选顺序和预计容量。之后可在配置中设 `dry_run: false`，或在单次命令中使用 `-execute`。`-dry-run` 与 `-execute` 不能同时指定，且命令行覆盖作用于所有目录。
-
-真实删除使用操作系统文件删除调用，没有回收站或恢复功能。Windows 会尝试独占打开候选文件；Linux 无法通过普通系统调用可靠识别其他进程是否持有文件，年龄和稳定性检查只能降低风险。
+日志文件本身也会被计入所在目录的容量；如果 `audit_log_dir` 位于某个被清理目录内，界面会提示。

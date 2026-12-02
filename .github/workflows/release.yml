@@ -1,0 +1,142 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to package and publish (e.g. v1.0.0)'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package (${{ matrix.distro }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, distro: windows, arch: amd64 }
+          - { os: ubuntu-22.04, distro: ubuntu22.04, arch: amd64 }
+          - { os: ubuntu-24.04, distro: ubuntu24.04, arch: amd64 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.12'
+          cache: true
+
+      - name: Resolve version
+        shell: pwsh
+        run: |
+          $tag = if ('${{ github.event_name }}' -eq 'workflow_dispatch') { '${{ inputs.tag }}' } else { '${{ github.ref_name }}' }
+          if ($tag -notmatch '^v(?<version>\d+\.\d+\.\d+)$') {
+            throw "tag must look like v1.2.3, got '$tag'"
+          }
+          "APP_VERSION=$($Matches['version'])" | Add-Content -Path $env:GITHUB_ENV
+
+      # ---------------- Windows ----------------
+      - name: Install Inno Setup
+        if: runner.os == 'Windows'
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build and package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/fetch-nssm.ps1
+          ./scripts/build.ps1 -Version $env:APP_VERSION
+          ./scripts/test.ps1
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw "ISCC not found at $iscc" }
+          & $iscc "/DAppVersion=$env:APP_VERSION" "/DSourceDir=$PWD\dist" 'packaging\windows\DirectoryCleaner.iss'
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE" }
+
+      - name: Installer smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem artifacts/packages/*-Setup.exe | Select-Object -First 1
+          ./packaging/windows/verify-install.ps1 -Setup $setup.FullName -Version $env:APP_VERSION -SkipGui
+
+      # ---------------- Linux ----------------
+      - name: Install build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libgtk-3-dev \
+                                  lintian desktop-file-utils xvfb
+          if [ "${{ matrix.distro }}" = "ubuntu24.04" ]; then
+            sudo apt-get install -y libwebkit2gtk-4.1-dev
+          else
+            sudo apt-get install -y libwebkit2gtk-4.0-dev
+          fi
+
+      - name: Build and package (Linux)
+        if: runner.os == 'Linux'
+        env:
+          DISTRO: ${{ matrix.distro }}
+        run: |
+          bash scripts/test.sh
+          bash scripts/build.sh
+          VERSION="$APP_VERSION" bash packaging/linux/build-deb.sh
+
+      - name: Verify deb (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          deb=$(ls artifacts/packages/directory-cleaner_*.deb | head -n 1)
+          VERSION="$APP_VERSION" bash packaging/linux/verify-deb.sh "$deb"
+
+      - name: Upload package artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.distro }}
+          if-no-files-found: error
+          path: |
+            artifacts/packages/*-Setup.exe
+            artifacts/packages/*.deb
+            artifacts/packages/install-verify.log
+
+  publish:
+    name: Publish release
+    needs: [package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          ls -l dist
+          cd dist
+          sha256sum *.exe *.deb | tee SHA256SUMS
+
+      - name: Create draft release and verify assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          gh release create "$TAG" --verify-tag --draft --generate-notes \
+            --title "Directory Cleaner ${TAG#v}" \
+            dist/*.exe dist/*.deb dist/SHA256SUMS
+          mkdir -p verify
+          gh release download "$TAG" --dir verify
+          (cd verify && sha256sum -c SHA256SUMS)
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: gh release edit "$TAG" --draft=false

@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][string]$Nssm,
-    [string]$Exe = (Join-Path $PSScriptRoot '../artifacts/dircleaner.exe')
+    [string]$Exe = (Join-Path $PSScriptRoot '../artifacts/dircleaner-cli.exe')
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -57,7 +57,7 @@ directories:
 function Get-Child {
     $service = Get-CimInstance Win32_Service -Filter "Name='$name'"
     if ($service -and $service.ProcessId) {
-        $child = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($service.ProcessId) AND Name='dircleaner.exe'"
+        $child = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($service.ProcessId) AND Name='dircleaner-cli.exe'"
         if ($child) { return [Diagnostics.Process]::GetProcessById($child.ProcessId) }
     }
 }
@@ -78,7 +78,7 @@ function Stop-Clean {
 New-Item -ItemType Directory -Path $data -Force | Out-Null
 New-Item -ItemType Directory -Path $reportDir -Force | Out-Null
 try {
-    Copy-Item -LiteralPath $exePath -Destination (Join-Path $root 'dircleaner.exe')
+    Copy-Item -LiteralPath $exePath -Destination (Join-Path $root 'dircleaner-cli.exe')
     New-Item -ItemType Directory -Path (Join-Path $root 'tools') | Out-Null
     Copy-Item -LiteralPath $nssmPath -Destination (Join-Path $root 'tools/nssm.exe')
     for ($i = 0; $i -lt 3; $i++) {

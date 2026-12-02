@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Directory Cleaner
+Comment=Keep directories under a capacity budget
+Exec=/opt/directory-cleaner/dircleaner-gui
+Icon=directory-cleaner
+Terminal=false
+Categories=Utility;System;
+StartupNotify=true
+StartupWMClass=dircleaner-gui

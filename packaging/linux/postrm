@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = "purge" ]; then
+    rm -rf /var/log/directory-cleaner /var/lib/directory-cleaner /etc/directory-cleaner
+    deluser --system directory-cleaner >/dev/null 2>&1 || true
+    delgroup --system directory-cleaner >/dev/null 2>&1 || true
+fi
+
+exit 0

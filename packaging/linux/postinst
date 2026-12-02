@@ -1,0 +1,23 @@
+#!/bin/sh
+set -e
+
+if ! getent group directory-cleaner >/dev/null; then
+    addgroup --system directory-cleaner >/dev/null
+fi
+if ! getent passwd directory-cleaner >/dev/null; then
+    adduser --system --ingroup directory-cleaner --home /var/lib/directory-cleaner \
+        --shell /usr/sbin/nologin --disabled-password --no-create-home directory-cleaner >/dev/null
+fi
+
+install -d -o directory-cleaner -g directory-cleaner -m 0750 /var/lib/directory-cleaner
+install -d -o directory-cleaner -g directory-cleaner -m 0750 /var/log/directory-cleaner
+install -d -o root -g root -m 0755 /etc/directory-cleaner
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database -q || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
+fi
+
+exit 0

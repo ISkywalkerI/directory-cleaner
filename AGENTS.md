@@ -1,70 +1,62 @@
 # Repository Guidelines
 
-Directory Cleaner is a cross-platform Go CLI and service that removes old files to keep configured directories under capacity limits.
+Directory Cleaner 按容量红线清理旧文件，同一套 Go 代码产出桌面界面（Wails v2）与无界面 CLI，并打包为 Windows 安装器与 Ubuntu deb。模块名为 `dircleaner`（不要改成仓库名）。
 
-## Project Structure & Module Organization
+## 结构
 
-- `cmd/dircleaner/main.go` handles CLI flags, signals, and scan scheduling.
-- `internal/config/` parses and validates YAML, byte sizes, and per-directory defaults.
-- `internal/cleaner/` scans files, checks stability, deletes eligible files, and writes JSONL audit records. Platform access checks live in `platform_windows.go` and `platform_unix.go`.
-- Tests sit beside implementation files as `*_test.go`.
-- `directory-cleaner.yaml.example` documents configuration; `deploy/` contains NSSM and systemd service setup. There are no separate frontend assets.
+- `main.go`、`app*.go`、`env_*.go`：桌面入口与 Wails 绑定（build tag `desktopgui`）；`main_stub.go` 为无标签兜底。
+- `frontend/dist/`：已构建的前端，通过 `//go:embed all:frontend/dist` 打进 GUI 二进制；没有 npm 步骤。
+- `cmd/dircleaner/`：CLI 入口，产物名 `dircleaner-cli`。
+- `internal/{cli,engine,cleaner,config,auditlog,service,event,buildinfo}`：参数分发、运行编排、扫描/删除、配置保注释编辑、审计读取、NSSM/systemd 管理。
+- `packaging/windows/`：Inno Setup 脚本与安装验收；`packaging/linux/`：deb 打包、维护脚本与验收。
+- `deploy/`：随包分发的 NSSM/systemd 参考脚本。
+- `scripts/`：构建、测试、NSSM 获取、服务验收。
 
-## Build, Test, and Development Commands
-
-Use Go 1.21 or later. Run commands from the repository root:
-
-```text
-go mod download
-go build ./cmd/dircleaner
-go test ./...
-go test -cover ./...
-go vet ./...
-go fmt ./...
-```
-
-These download dependencies, build the CLI, run tests, report coverage, check common mistakes, and format Go files, respectively. The binary is `dircleaner.exe` on Windows and `dircleaner` elsewhere.
-
-The complete local gates are `pwsh -File scripts/test.ps1 -CrossCompile` on Windows and `bash scripts/test.sh --cross-compile` on Ubuntu. Reports are written to `artifacts/` (ignored by Git). Ubuntu also runs the race detector. Scripts check formatting without changing files.
-
-Release packages require Go 1.25.12 and PowerShell 7.4 or later. Build and verify them from the repository root with `pwsh -NoProfile -File scripts/build.ps1` and `pwsh -NoProfile -File scripts/test-release.ps1 -ReleaseDirectory <version-directory>`.
-
-If the Go module proxy times out but dependencies are already present in the default module cache, keep the default `GOMODCACHE`, use a repository-local build cache, and disable proxy lookups for the test run:
+## 构建与测试
 
 ```powershell
-$env:GOCACHE = Join-Path (Get-Location) '.tmp-gocache'
-$env:GOPROXY = 'off'
-pwsh -NoProfile -File scripts/test.ps1 -CrossCompile
+./scripts/test.ps1                 # gofmt + vet + go test + 双产物
+./scripts/test.ps1 -SkipGui        # 无图形环境
+./scripts/build.ps1 -Version 1.0.0 # dist\ 含 deploy/tools/licenses/VERSION.json
+./scripts/fetch-nssm.ps1           # 下载/校验 NSSM（缓存或 Chocolatey）
+./packaging/windows/verify-install.ps1 -Setup <setup.exe> -Version 1.0.0
 ```
 
-Do not point `GOMODCACHE` at a new empty directory for this offline run. If a required module is missing from the default cache, restore network access or populate the cache before disabling proxy lookups.
-
-Copy `directory-cleaner.yaml.example` to `directory-cleaner.yaml` and adjust paths before running:
-
-```text
-go run ./cmd/dircleaner -config directory-cleaner.yaml -once -dry-run
+```bash
+bash scripts/test.sh
+bash scripts/build.sh
+VERSION=1.0.0 DISTRO=ubuntu24.04 bash packaging/linux/build-deb.sh
+VERSION=1.0.0 bash packaging/linux/verify-deb.sh <deb>
 ```
 
-Omit `-once` for continuous scanning.
+GUI 构建必须使用 `-tags "desktopgui desktop production"`，Windows 追加 `-H windowsgui`；Ubuntu 24.04 需 `webkit2_41`（`build.sh` 自动探测）。CLI 始终 `CGO_ENABLED=0`，不得依赖 Wails。
 
-## Coding Style & Naming Conventions
+Ubuntu 24.04 的 WebKitGTK 4.1 与 22.04 的 4.0 ABI 不兼容，两个 deb 必须分别在对应 runner 构建，不能交叉复用。
 
-Use `gofmt` formatting with tabs. Keep package names lowercase, exported identifiers in PascalCase, and unexported identifiers in mixedCase. Preserve snake_case YAML and JSON keys. Keep platform-specific behavior behind the existing build constraints. Reuse configuration and audit helpers; avoid new dependencies for small utilities.
+## 打包与发布
 
-## Testing Guidelines
+- Windows：Inno Setup 6，`PrivilegesRequired=lowest`，安装到 `%LocalAppData%\Programs\Directory Cleaner`；必须携带 `tools\nssm.exe` 与 `deploy\install-nssm.ps1`；安装器不自动注册服务。
+- Linux：`dpkg-deb` 手写包；`postinst` 创建系统用户与目录；不预置 unit（GUI 动态生成）。
+- 发布：推送 `v*` tag → `.github/workflows/release.yml` 在 windows-2022、ubuntu-22.04、ubuntu-24.04 打包并烟测 → draft release → 校验 `SHA256SUMS` 后转正。`test.yml` 只在分支/PR 上跑。
 
-Use Go's standard `testing` package with descriptive `TestXxx` functions. Use `t.TempDir()` for filesystem fixtures; never test deletion against real data. Cover configuration validation and cleanup safeguards when changing those paths. Platform-dependent tests may skip when a required capability, such as symlink creation, is unavailable. No numeric coverage threshold is configured.
+## 约定
 
-For substantial changes to behavior, concurrency, dependencies, platform code or deployment, add relevant regression tests and pass the complete local gate on the current host plus all GitHub Actions matrix jobs before deployment. Required check `CI` runs native tests on Windows Server 2022 amd64, Windows 11 ARM64, Ubuntu 22.04/24.04 amd64 and ARM64 with Go 1.25.12, plus Ubuntu 22.04 amd64 with Go 1.21.13. Cross-compilation is an optional local-gate check, not a CI matrix job. Use a PR after bootstrap; `main` requires `CI` before merging.
+- `gofmt`（tab 缩进）；包名小写，导出标识符 PascalCase，YAML/JSON 键保持 snake_case 或既有 camelCase。
+- 平台差异放在既有 build tag 文件中；不要为小工具引入新依赖。
+- 配置写回必须保留注释与未知字段（`internal/config/doc.go` 的 `yaml.Node` 补丁）。
+- 安装相关路径是硬约束：`cliPath()` 只查 exe 同目录；Windows 安装脚本必须在 `<Root>\deploy\install-nssm.ps1`；NSSM 在 `<Root>\tools\nssm.exe` 或 PATH。
+- 服务名统一 `directory-cleaner`；旧名 `DirectoryCleaner` 仅用于迁移提示。
 
-Changes to deletion, stability or platform access must pass the real-binary CLI tests and cleaner safeguards. Dependency updates must include `go.sum` and pass `go mod verify`. Record platform, Go version, commands, results and capability skips in the handoff/PR. A skipped test is not evidence for the skipped capability; cross compilation is not runtime validation. Do not claim deployment readiness if a required job is failing or unexecuted.
+## 安全
 
-CI must also pass real NSSM service acceptance on Windows Server 2022 and real systemd service acceptance on Ubuntu 22.04/24.04 using `scripts/test-nssm.ps1` and `scripts/test-systemd.sh`. These require administrator/root and must use uniquely named test services, disposable data and automatic cleanup. Missing privileges or service managers must fail these CI checks, never skip them. Windows continuous CLI must exit cleanly after a real console interrupt; forced termination is only failure cleanup. Service tests must verify installation, stop/start/restart, crash recovery, audit cessation after stop, cancellation flush, deletion and uninstallation. NSSM tests must disable forced shutdown fallbacks. Target-machine accounts, ACLs and boot behavior still require the checks in `docs/testing.md`.
+- `dry_run` 默认 `true`；真实删除没有回收站。
+- 保持符号链接排除、年龄/稳定性检查、`trigger_bytes > target_bytes >= 0` 校验。
+- 审计日志是普通文件，会被同一套规则清理；不要把测试指向真实数据目录。
+- 安装/卸载脚本不得覆盖或删除用户配置与审计日志（`onlyifdoesntexist` / `uninsneveruninstall`）。
 
-## Commit & Pull Request Guidelines
+## 验收要求
 
-Use concise, imperative subjects such as `Fix stability check before deletion`. Keep changes focused. PRs should describe behavior changes, link relevant issues, and list validation commands and results. Include sample YAML or audit records when their formats change.
-
-## Configuration & Deletion Safety
-
-Keep `dry_run: true` as the default. Review audit output before enabling deletion; `-execute` overrides dry-run for every configured directory. Preserve symlink exclusion, age and stability checks, and validation requiring `trigger_bytes > target_bytes >= 0`. Audit logs are ordinary files in the configured log directory and are cleaned by the same age and stability rules.
+- 修改删除、稳定性、平台访问、服务或打包逻辑时，必须补对应测试并跑完整门禁。
+- Windows 安装器改动需跑 `verify-install.ps1`（静默安装、升级保留配置、卸载残留）。
+- Linux 包改动需在 22.04/24.04 runner 上跑 `verify-deb.sh`（含真实 systemd 验收）。
+- 跨平台交叉编译只证明可编译，不等于运行验收；未执行的验收要如实说明。

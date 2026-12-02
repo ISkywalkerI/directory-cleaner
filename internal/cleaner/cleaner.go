@@ -1,9 +1,7 @@
 package cleaner
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -12,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"directory-cleaner/internal/config"
+	"dircleaner/internal/config"
 )
 
 type FileRecord struct {
@@ -20,6 +18,7 @@ type FileRecord struct {
 	Size    int64     `json:"size"`
 	ModTime time.Time `json:"mod_time"`
 }
+
 type AuditEvent struct {
 	Time         time.Time   `json:"time"`
 	Directory    string      `json:"directory"`
@@ -43,101 +42,60 @@ type AuditEvent struct {
 	DeletedTo    *time.Time  `json:"deleted_mod_time_to,omitempty"`
 }
 
-type Logger struct {
-	mu       sync.Mutex
-	file     *os.File
-	writer   *bufio.Writer
-	dir      string
-	maxBytes int64
+// Summary describes the outcome of a single scan cycle for one directory.
+type Summary struct {
+	Directory    string        `json:"directory"`
+	Path         string        `json:"path"`
+	DryRun       bool          `json:"dryRun"`
+	TriggerBytes int64         `json:"triggerBytes"`
+	TargetBytes  int64         `json:"targetBytes"`
+	Files        int           `json:"files"`
+	BeforeBytes  int64         `json:"beforeBytes"`
+	AfterBytes   int64         `json:"afterBytes"`
+	PlannedFiles int           `json:"plannedFiles"`
+	PlannedBytes int64         `json:"plannedBytes"`
+	DeletedFiles int           `json:"deletedFiles"`
+	DeletedBytes int64         `json:"deletedBytes"`
+	SkippedFiles int           `json:"skippedFiles"`
+	Failures     []string      `json:"failures,omitempty"`
+	StartedAt    time.Time     `json:"startedAt"`
+	Duration     time.Duration `json:"-"`
+	DurationMS   int64         `json:"durationMs"`
 }
 
-func NewLogger(dir string, maxBytes int64) (*Logger, error) {
-	if maxBytes < 0 {
-		return nil, fmt.Errorf("audit_log_max_bytes must be non-negative")
-	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return nil, fmt.Errorf("create audit directory: %w", err)
-	}
-	path, err := nextLogPath(dir)
-	if err != nil {
-		return nil, err
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
-	if err != nil {
-		return nil, fmt.Errorf("open audit log: %w", err)
-	}
-	writer := bufio.NewWriter(file)
-	return &Logger{file: file, writer: writer, dir: dir, maxBytes: maxBytes}, nil
-}
-func (l *Logger) Close() error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if err := l.writer.Flush(); err != nil {
-		_ = l.file.Close()
-		return err
-	}
-	return l.file.Close()
-}
-func (l *Logger) Write(event AuditEvent) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	data, err := json.Marshal(event)
-	if err != nil {
-		return err
-	}
-	data = append(data, '\n')
-	if l.maxBytes > 0 {
-		info, err := l.file.Stat()
-		if err != nil {
-			return err
-		}
-		if info.Size() > 0 && info.Size()+int64(len(data)) >= l.maxBytes {
-			if err := l.rotate(); err != nil {
-				return err
-			}
-		}
-	}
-	if _, err := l.writer.Write(data); err != nil {
-		return err
-	}
-	return l.writer.Flush()
+// RemovalOutcome reports what happened to a single candidate file.
+type RemovalOutcome struct {
+	Validated bool
+	Deleted   bool
+	DryRun    bool
+	Err       error
 }
 
-func (l *Logger) rotate() error {
-	if err := l.writer.Flush(); err != nil {
-		return err
-	}
-	path, err := nextLogPath(l.dir)
-	if err != nil {
-		return err
-	}
-	if err := l.file.Close(); err != nil {
-		return err
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
-	if err != nil {
-		return err
-	}
-	l.file = file
-	l.writer = bufio.NewWriter(file)
-	return nil
+// Observer receives progress callbacks from a scan cycle. Implementations must
+// be safe for concurrent use: continuous mode scans directories in parallel.
+type Observer interface {
+	OnScanStarted(dir config.ResolvedDirectory, at time.Time)
+	OnCollectProgress(dir config.ResolvedDirectory, files int, bytes int64, failures int)
+	OnCollectFinished(dir config.ResolvedDirectory, files int, bytes int64, failures []string)
+	OnWaitingStable(dir config.ResolvedDirectory, candidates int, wait time.Duration)
+	OnFileRemoved(dir config.ResolvedDirectory, file FileRecord, out RemovalOutcome)
+	OnScanFinished(dir config.ResolvedDirectory, s Summary)
 }
 
-func nextLogPath(dir string) (string, error) {
-	stamp := time.Now().Format("20060102-150405")
-	for index := 0; ; index++ {
-		name := fmt.Sprintf("dir-cleaner-%s.jsonl", stamp)
-		if index > 0 {
-			name = fmt.Sprintf("dir-cleaner-%s-%d.jsonl", stamp, index)
-		}
-		path := filepath.Join(dir, name)
-		if _, err := os.Stat(path); os.IsNotExist(err) {
-			return path, nil
-		} else if err != nil {
-			return "", fmt.Errorf("check audit log path: %w", err)
-		}
-	}
-}
+// NopObserver ignores every callback.
+type NopObserver struct{}
+
+func (NopObserver) OnScanStarted(config.ResolvedDirectory, time.Time) {}
+
+func (NopObserver) OnCollectProgress(config.ResolvedDirectory, int, int64, int) {}
+
+func (NopObserver) OnCollectFinished(config.ResolvedDirectory, int, int64, []string) {}
+
+func (NopObserver) OnWaitingStable(config.ResolvedDirectory, int, time.Duration) {}
+
+func (NopObserver) OnFileRemoved(config.ResolvedDirectory, FileRecord, RemovalOutcome) {}
+
+func (NopObserver) OnScanFinished(config.ResolvedDirectory, Summary) {}
 
 type fileCandidate struct{ FileRecord }
 type stabilityResult struct {
@@ -148,14 +106,22 @@ type removalResult struct {
 	validated bool
 	deleted   bool
 }
+
 type Scanner struct {
 	logger          *Logger
+	observer        Observer
 	removeCandidate func(string, int64, time.Time, bool) (removalResult, error)
 }
 
-func NewScanner(logger *Logger) *Scanner {
-	return &Scanner{logger: logger, removeCandidate: remove}
+// NewScanner builds a scanner. The observer argument is optional.
+func NewScanner(logger *Logger, observers ...Observer) *Scanner {
+	observer := Observer(NopObserver{})
+	if len(observers) > 0 && observers[0] != nil {
+		observer = observers[0]
+	}
+	return &Scanner{logger: logger, observer: observer, removeCandidate: remove}
 }
+
 func (s *Scanner) Run(ctx context.Context, dir config.ResolvedDirectory) {
 	ticker := time.NewTicker(dir.ScanInterval)
 	defer ticker.Stop()
@@ -169,18 +135,46 @@ func (s *Scanner) Run(ctx context.Context, dir config.ResolvedDirectory) {
 		}
 	}
 }
-func (s *Scanner) RunOnce(ctx context.Context, dir config.ResolvedDirectory) { s.scan(ctx, dir) }
 
-func (s *Scanner) scan(ctx context.Context, dir config.ResolvedDirectory) {
+func (s *Scanner) RunOnce(ctx context.Context, dir config.ResolvedDirectory) Summary {
+	return s.scan(ctx, dir)
+}
+
+func (s *Scanner) scan(ctx context.Context, dir config.ResolvedDirectory) Summary {
 	start := time.Now()
-	candidates, total, failures := collect(dir.Path)
+	s.observer.OnScanStarted(dir, start)
+	candidates, total, failures := collectWithContext(ctx, dir.Path, func(files int, bytes int64) {
+		s.observer.OnCollectProgress(dir, files, bytes, 0)
+	})
+	if ctx.Err() != nil && !hasFailure(failures, "cancelled") {
+		failures = append(failures, "cancelled")
+	}
+	s.observer.OnCollectFinished(dir, len(candidates), total, failures)
+	summary := Summary{
+		Directory:    dir.Name,
+		Path:         dir.Path,
+		DryRun:       dir.DryRun,
+		TriggerBytes: dir.TriggerBytes,
+		TargetBytes:  dir.TargetBytes,
+		Files:        len(candidates),
+		BeforeBytes:  total,
+		AfterBytes:   total,
+		Failures:     failures,
+		StartedAt:    start,
+	}
 	event := AuditEvent{Time: start, Directory: dir.Name, Path: dir.Path, DryRun: dir.DryRun, BeforeBytes: total, AfterBytes: total, Failures: failures, Action: "scan"}
+	finish := func() Summary {
+		summary.Duration = time.Since(start)
+		summary.DurationMS = summary.Duration.Milliseconds()
+		s.observer.OnScanFinished(dir, summary)
+		return summary
+	}
 	if total <= dir.TriggerBytes {
 		_ = s.logger.Write(event)
-		return
+		return finish()
 	}
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].ModTime.Before(candidates[j].ModTime) })
-	stability := checkStability(ctx, candidates, dir)
+	stability := checkStabilityWith(ctx, candidates, dir, s.observer)
 	remaining := total
 	plannedFiles := 0
 	var plannedBytes int64
@@ -197,10 +191,13 @@ func (s *Scanner) scan(ctx context.Context, dir config.ResolvedDirectory) {
 		ready, reason := stability[index].ready, stability[index].reason
 		if !ready {
 			event.SkippedFiles++
+			summary.SkippedFiles++
 			event.Failures = append(event.Failures, candidate.Path+": "+reason)
+			s.observer.OnFileRemoved(dir, candidate.FileRecord, RemovalOutcome{DryRun: dir.DryRun, Err: fmt.Errorf("%s", reason)})
 			continue
 		}
 		result, err := s.removeCandidate(candidate.Path, candidate.Size, candidate.ModTime, dir.DryRun)
+		s.observer.OnFileRemoved(dir, candidate.FileRecord, RemovalOutcome{Validated: result.validated, Deleted: result.deleted, DryRun: dir.DryRun, Err: err})
 		if result.validated {
 			plannedFiles++
 			plannedBytes += candidate.Size
@@ -253,9 +250,16 @@ func (s *Scanner) scan(ctx context.Context, dir config.ResolvedDirectory) {
 	event.DeletedTo = deletedTo
 	event.Action = "summary"
 	_ = s.logger.Write(event)
+
+	summary.AfterBytes = event.AfterBytes
+	summary.PlannedFiles = plannedFiles
+	summary.PlannedBytes = plannedBytes
+	summary.DeletedFiles = event.DeletedFiles
+	summary.DeletedBytes = event.DeletedBytes
+	return finish()
 }
 
-func checkStability(ctx context.Context, candidates []fileCandidate, dir config.ResolvedDirectory) []stabilityResult {
+func checkStabilityWith(ctx context.Context, candidates []fileCandidate, dir config.ResolvedDirectory, observer Observer) []stabilityResult {
 	results := make([]stabilityResult, len(candidates))
 	eligible := make([]int, 0, len(candidates))
 	var eligibleMu sync.Mutex
@@ -284,6 +288,7 @@ func checkStability(ctx context.Context, candidates []fileCandidate, dir config.
 		return results
 	}
 	if dir.StableFor > 0 {
+		observer.OnWaitingStable(dir, len(eligible), dir.StableFor)
 		timer := time.NewTimer(dir.StableFor)
 		select {
 		case <-timer.C:
@@ -314,6 +319,10 @@ func checkStability(ctx context.Context, candidates []fileCandidate, dir config.
 	return results
 }
 
+func checkStability(ctx context.Context, candidates []fileCandidate, dir config.ResolvedDirectory) []stabilityResult {
+	return checkStabilityWith(ctx, candidates, dir, NopObserver{})
+}
+
 func runIndexed(ctx context.Context, count, maxWorkers int, fn func(int)) int {
 	if count == 0 {
 		return 0
@@ -321,6 +330,9 @@ func runIndexed(ctx context.Context, count, maxWorkers int, fn func(int)) int {
 	workers := maxWorkers
 	if workers > count {
 		workers = count
+	}
+	if workers < 1 {
+		workers = 1
 	}
 	jobs := make(chan int)
 	var wg sync.WaitGroup
@@ -348,11 +360,28 @@ dispatch:
 	return next
 }
 
+func hasFailure(failures []string, reason string) bool {
+	for _, item := range failures {
+		if item == reason {
+			return true
+		}
+	}
+	return false
+}
+
 func collect(root string) ([]fileCandidate, int64, []string) {
+	return collectWithContext(context.Background(), root, nil)
+}
+
+func collectWithContext(ctx context.Context, root string, onProgress func(files int, bytes int64)) ([]fileCandidate, int64, []string) {
 	var files []fileCandidate
 	var total int64
 	var failures []string
+	lastReport := time.Now()
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return fs.SkipAll
+		}
 		if err != nil {
 			failures = append(failures, path+": "+err.Error())
 			return nil
@@ -373,12 +402,36 @@ func collect(root string) ([]fileCandidate, int64, []string) {
 		}
 		total += info.Size()
 		files = append(files, fileCandidate{FileRecord: FileRecord{Path: path, Size: info.Size(), ModTime: info.ModTime()}})
+		if onProgress != nil && (len(files)%512 == 0 || time.Since(lastReport) >= 100*time.Millisecond) {
+			lastReport = time.Now()
+			onProgress(len(files), total)
+		}
 		return nil
 	})
-	if err != nil {
+	if err != nil && err != fs.SkipAll {
 		failures = append(failures, root+": "+err.Error())
 	}
+	if onProgress != nil {
+		onProgress(len(files), total)
+	}
 	return files, total, failures
+}
+
+// Usage is the current size of a directory tree.
+type Usage struct {
+	Path     string   `json:"path"`
+	Files    int      `json:"files"`
+	Bytes    int64    `json:"bytes"`
+	Failures []string `json:"failures,omitempty"`
+}
+
+// Measure reports the current size of a directory without touching any file.
+func Measure(ctx context.Context, root string) (Usage, error) {
+	candidates, total, failures := collectWithContext(ctx, root, nil)
+	if ctx.Err() != nil {
+		return Usage{Path: root, Files: len(candidates), Bytes: total, Failures: failures}, ctx.Err()
+	}
+	return Usage{Path: root, Files: len(candidates), Bytes: total, Failures: failures}, nil
 }
 
 func stable(ctx context.Context, path string, expectedSize int64, expectedMod time.Time, wait time.Duration) (bool, string) {
@@ -416,6 +469,7 @@ func verifyStable(ctx context.Context, path string, expectedSize int64, expected
 	}
 	return true, ""
 }
+
 func remove(path string, expectedSize int64, expectedMod time.Time, dryRun bool) (removalResult, error) {
 	info, err := os.Lstat(path)
 	if err != nil {

@@ -1,0 +1,14 @@
+Package: directory-cleaner
+Version: @VERSION@
+Section: utils
+Priority: optional
+Architecture: @ARCH@
+Installed-Size: @SIZE@
+Maintainer: ISkywalkerI <ISkywalkerI@users.noreply.github.com>
+Homepage: https://github.com/ISkywalkerI/directory-cleaner
+Depends: @DEPENDS@
+Description: keep directories under a capacity budget
+ Directory Cleaner scans configured directories and removes the oldest
+ eligible files once the configured capacity is exceeded, recording every
+ decision in JSONL audit logs. The package ships a headless CLI and a Wails
+ desktop interface; the desktop app can install and manage a systemd service.

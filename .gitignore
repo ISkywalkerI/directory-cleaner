@@ -1,12 +1,18 @@
-# Local configuration, logs and generated output
+# 本地配置、日志与构建产物
 /directory-cleaner.yaml
 /logs/
-*.log
-/.testcache/
-/.modcache/
+/dist/
 /artifacts/
-/.tmp-*
-/dircleaner
-/dircleaner.exe
+*.log
 *.test
 coverage.out
+
+# 缓存（旧仓库保留了仓库内缓存目录）
+/.testcache/
+/.modcache/
+/.tmp-*
+/.workbuddy/
+
+# 旧版二进制名（v0.1.x）
+/dircleaner
+/dircleaner.exe

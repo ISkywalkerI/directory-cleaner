@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "dircleaner-gui",
+  "outputfilename": "dircleaner-gui",
+  "frontend:install": "",
+  "frontend:build": "",
+  "frontend:dev:watcher": "",
+  "frontend:dev:serverUrl": "",
+  "author": {
+    "name": "BaoSight",
+    "email": ""
+  },
+  "info": {
+    "companyName": "BaoSight",
+    "productName": "Directory Cleaner",
+    "productVersion": "1.0.0",
+    "copyright": "Copyright 2026",
+    "comments": "Keep directories under a capacity budget."
+  }
+}

@@ -1,13 +1,13 @@
 param(
     [string]$Root = (Split-Path -Parent $PSScriptRoot),
-    [string]$ServiceName = "DirectoryCleaner",
+    [string]$ServiceName = "directory-cleaner",
     [string]$Nssm = "",
     [string]$Config = ""
 )
 
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path -LiteralPath $Root).Path
-$exe = Join-Path $Root "dircleaner.exe"
+$exe = Join-Path $Root "dircleaner-cli.exe"
 if (-not (Test-Path -LiteralPath $exe)) { throw "Missing $exe" }
 if (-not $Config) { $Config = Join-Path $Root "directory-cleaner.yaml" }
 if (-not (Test-Path -LiteralPath $Config)) { throw "Missing $Config" }
