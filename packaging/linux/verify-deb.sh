@@ -11,9 +11,17 @@ cd "$ROOT"
 DEB="$(realpath "$DEB")"
 echo "== metadata"
 dpkg-deb -I "$DEB"
-dpkg-deb -c "$DEB" | grep -q "opt/directory-cleaner/dircleaner-gui"
-dpkg-deb -c "$DEB" | grep -q "opt/directory-cleaner/dircleaner-cli"
-dpkg-deb -c "$DEB" | grep -q "opt/directory-cleaner/deploy/directory-cleaner.service"
+# 先把内容读入变量：dpkg-deb 通过 tar 输出，管道里用 grep -q 会因 SIGPIPE 让 tar 报错（pipefail）
+CONTENTS="$(dpkg-deb -c "$DEB")"
+for want in \
+  "opt/directory-cleaner/dircleaner-gui" \
+  "opt/directory-cleaner/dircleaner-cli" \
+  "opt/directory-cleaner/deploy/directory-cleaner.service"; do
+  if ! grep -qF "$want" <<<"$CONTENTS"; then
+    echo "deb is missing $want" >&2
+    exit 1
+  fi
+done
 
 if command -v lintian >/dev/null 2>&1; then
   echo "== lintian"
@@ -27,10 +35,12 @@ echo "== verify binaries"
 test -x /opt/directory-cleaner/dircleaner-gui
 test -x /opt/directory-cleaner/dircleaner-cli
 test -L /usr/bin/directory-cleaner-cli
-directory-cleaner-cli -version | grep -F "dircleaner-cli $VERSION"
-if ldd /opt/directory-cleaner/dircleaner-gui | grep -q "not found"; then
+CLI_VERSION="$(directory-cleaner-cli -version)"
+grep -F "dircleaner-cli $VERSION" <<<"$CLI_VERSION"
+LDD_OUT="$(ldd /opt/directory-cleaner/dircleaner-gui || true)"
+if grep -q "not found" <<<"$LDD_OUT"; then
   echo "GUI has unresolved shared libraries" >&2
-  ldd /opt/directory-cleaner/dircleaner-gui | grep "not found" >&2
+  grep "not found" <<<"$LDD_OUT" >&2
   exit 1
 fi
 
