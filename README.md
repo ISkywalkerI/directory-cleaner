@@ -15,10 +15,10 @@
 
 ### Ubuntu 22.04 / 24.04 (amd64)
 
-按系统版本下载对应的 `.deb`（`~ubuntu22.04` 使用 WebKitGTK 4.0，`~ubuntu24.04` 使用 4.1），双击用软件中心安装，或：
+按系统版本下载对应的 `.deb`（`+ubuntu22.04` 使用 WebKitGTK 4.0，`+ubuntu24.04` 使用 4.1），双击用软件中心安装，或：
 
 ```bash
-sudo apt install ./directory-cleaner_1.0.0-1~ubuntu24.04_amd64.deb
+sudo apt install ./directory-cleaner_1.0.0-1+ubuntu24.04_amd64.deb
 ```
 
 安装后会创建系统用户/组 `directory-cleaner`、`/var/lib/directory-cleaner` 与 `/var/log/directory-cleaner`，并在应用列表中出现「Directory Cleaner」。桌面界面需要 GTK3 + WebKitGTK（由包依赖自动安装）。
@@ -129,7 +129,7 @@ bash scripts/test.sh
 ```
 
 ```bash
-VERSION=1.0.0 bash packaging/linux/verify-deb.sh artifacts/packages/directory-cleaner_1.0.0-1~ubuntu24.04_amd64.deb
+VERSION=1.0.0 bash packaging/linux/verify-deb.sh artifacts/packages/directory-cleaner_1.0.0-1+ubuntu24.04_amd64.deb
 ```
 
 ## 安全模型
