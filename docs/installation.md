@@ -43,8 +43,8 @@ VERSION.json                  构建元数据
 按系统版本选择包（ABI 不兼容，不能混用）：
 
 ```bash
-sudo apt install ./directory-cleaner_1.0.0-1~ubuntu22.04_amd64.deb   # 22.04（WebKitGTK 4.0）
-sudo apt install ./directory-cleaner_1.0.0-1~ubuntu24.04_amd64.deb   # 24.04（WebKitGTK 4.1）
+sudo apt install ./directory-cleaner_1.0.0-1+ubuntu22.04_amd64.deb   # 22.04（WebKitGTK 4.0）
+sudo apt install ./directory-cleaner_1.0.0-1+ubuntu24.04_amd64.deb   # 24.04（WebKitGTK 4.1）
 ```
 
 也可以双击用软件中心安装。安装后：
@@ -66,7 +66,7 @@ sudo apt install ./directory-cleaner_1.0.0-1~ubuntu24.04_amd64.deb   # 24.04（W
 ### 升级
 
 ```bash
-sudo apt install ./directory-cleaner_<新版本>-1~ubuntuXX.04_amd64.deb
+sudo apt install ./directory-cleaner_<新版本>-1+ubuntuXX.04_amd64.deb
 ```
 
 ### 卸载
@@ -142,4 +142,4 @@ journalctl -u directory-cleaner -n 50
 | 服务安装报找不到 NSSM | `tools\nssm.exe` 缺失；重新安装完整包，或把 NSSM 放入 PATH |
 | Linux GUI 无法保存配置 | 确认使用 v1.0+（只读安装目录会回落到 `~/.config/DirectoryCleaner/`） |
 | Linux 服务启动失败 | 检查 `directory-cleaner` 用户是否存在、配置路径与目录权限；`journalctl -u directory-cleaner` |
-| 24.04 界面空白/崩溃 | 确认安装的是 `~ubuntu24.04` 包（WebKitGTK 4.1），22.04 包在 24.04 上无法启动 |
+| 24.04 界面空白/崩溃 | 确认安装的是 `+ubuntu24.04` 包（WebKitGTK 4.1），22.04 包在 24.04 上无法启动 |

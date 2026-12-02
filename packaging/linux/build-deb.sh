@@ -10,7 +10,8 @@ ARCH="${ARCH:-amd64}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-PKGVER="${VERSION}-1~${DISTRO}"
+# GitHub Releases 会吞掉附件名里的 ~，因此用 + 分隔发行版，保证上传后文件名不变。
+PKGVER="${VERSION}-1+${DISTRO}"
 OUT="${OUT:-$ROOT/artifacts/packages}"
 mkdir -p "$OUT"
 
