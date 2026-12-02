@@ -59,7 +59,8 @@ ln -s /opt/directory-cleaner/dircleaner-gui "$PKG/usr/bin/directory-cleaner-gui"
 
 case "$DISTRO" in
   ubuntu22.04)
-    DEPENDS="libc6, libgtk-3-0, libwebkit2gtk-4.0-0, libglib2.0-0, libsoup2.4-1, pkexec | policykit-1, adduser, xdg-utils"
+    # 22.04 的 WebKitGTK 运行时包名带 soname：libwebkit2gtk-4.0-37
+    DEPENDS="libc6, libgtk-3-0, libwebkit2gtk-4.0-37, libglib2.0-0, libsoup2.4-1, pkexec | policykit-1, adduser, xdg-utils"
     ;;
   ubuntu24.04)
     DEPENDS="libc6, libgtk-3-0t64, libwebkit2gtk-4.1-0, libglib2.0-0t64, libsoup-3.0-0, pkexec, adduser, xdg-utils"

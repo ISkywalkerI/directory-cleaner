@@ -57,6 +57,13 @@ jobs:
           VERSION=0.0.0-test bash packaging/linux/build-deb.sh
           lintian --fail-on error --tag-display-limit 0 artifacts/packages/*.deb
 
+      - name: Install deb smoke test
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./artifacts/packages/*.deb
+          directory-cleaner-cli -version
+          sudo apt-get purge -y directory-cleaner
+
   # 分支保护要求名为 CI 的检查（沿用旧仓库约定）；聚合并强制所有原生作业成功。
   ci:
     name: CI
