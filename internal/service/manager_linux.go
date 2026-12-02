@@ -273,13 +273,8 @@ func writeAtomic(path string, data []byte) error {
 	if err := temp.Close(); err != nil {
 		return err
 	}
-	if err := os.Link(tempPath, path); err != nil {
-		return err
-	}
-	if err := os.Remove(tempPath); err != nil {
-		return err
-	}
-	return nil
+	// Rename replaces an existing unit; os.Link would fail on reinstall.
+	return os.Rename(tempPath, path)
 }
 
 func commandOutput(ctx context.Context, name string, args ...string) ([]byte, error) {
