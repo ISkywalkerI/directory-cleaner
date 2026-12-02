@@ -32,7 +32,8 @@ install -d "$PKG/DEBIAN" \
   "$PKG/usr/share/doc/directory-cleaner"
 
 install -m 0755 dist/dircleaner-gui dist/dircleaner-cli "$PKG/opt/directory-cleaner/"
-install -m 0644 deploy/README.md deploy/start.sh deploy/directory-cleaner.service "$PKG/opt/directory-cleaner/deploy/"
+install -m 0644 deploy/README.md deploy/directory-cleaner.service "$PKG/opt/directory-cleaner/deploy/"
+install -m 0755 deploy/start.sh "$PKG/opt/directory-cleaner/deploy/start.sh"
 if compgen -G "dist/licenses/*" >/dev/null; then
   install -m 0644 dist/licenses/* "$PKG/opt/directory-cleaner/licenses/"
 fi
@@ -41,18 +42,27 @@ install -m 0644 LICENSE "$PKG/usr/share/doc/directory-cleaner/copyright"
 if [ -f README.md ]; then
   install -m 0644 README.md "$PKG/usr/share/doc/directory-cleaner/README.md"
 fi
+printf 'directory-cleaner (%s) %s; urgency=medium\n\n  * Release %s.\n\n -- ISkywalkerI <ISkywalkerI@users.noreply.github.com>  %s\n' \
+  "$PKGVER" "$DISTRO" "$VERSION" "$(date -R)" | gzip -9n >"$PKG/usr/share/doc/directory-cleaner/changelog.Debian.gz"
 install -m 0644 packaging/linux/directory-cleaner.desktop "$PKG/usr/share/applications/"
 install -m 0644 build/appicon.png "$PKG/usr/share/icons/hicolor/1024x1024/apps/directory-cleaner.png"
+
+# /opt 是本程序的既定布局，CLI 为纯静态 Go 二进制：这两条 lintian error 是有意保留的。
+install -d "$PKG/usr/share/lintian/overrides"
+cat >"$PKG/usr/share/lintian/overrides/directory-cleaner" <<'EOF'
+directory-cleaner: dir-or-file-in-opt
+directory-cleaner: statically-linked-binary
+EOF
 
 ln -s /opt/directory-cleaner/dircleaner-cli "$PKG/usr/bin/directory-cleaner-cli"
 ln -s /opt/directory-cleaner/dircleaner-gui "$PKG/usr/bin/directory-cleaner-gui"
 
 case "$DISTRO" in
   ubuntu22.04)
-    DEPENDS="libgtk-3-0, libwebkit2gtk-4.0-0, libglib2.0-0, libsoup2.4-1, pkexec | policykit-1, xdg-utils"
+    DEPENDS="libc6, libgtk-3-0, libwebkit2gtk-4.0-0, libglib2.0-0, libsoup2.4-1, pkexec | policykit-1, adduser, xdg-utils"
     ;;
   ubuntu24.04)
-    DEPENDS="libgtk-3-0t64 | libgtk-3-0, libwebkit2gtk-4.1-0, libglib2.0-0t64 | libglib2.0-0, libsoup-3.0-0, pkexec, xdg-utils"
+    DEPENDS="libc6, libgtk-3-0t64, libwebkit2gtk-4.1-0, libglib2.0-0t64, libsoup-3.0-0, pkexec, adduser, xdg-utils"
     ;;
   *)
     echo "unsupported DISTRO: $DISTRO (expected ubuntu22.04 or ubuntu24.04)" >&2
