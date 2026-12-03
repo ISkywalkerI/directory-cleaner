@@ -18,6 +18,14 @@
 
 两者共用同一套配置、扫描引擎与审计日志，行为一致；GUI 不是启动 CLI 的外壳。
 
+## 界面
+
+![概览](docs/screenshots/overview.png)
+
+![目录](docs/screenshots/directories.png)
+
+配置写回使用 `yaml.Node` 原地打补丁，**保留注释与未知字段**；保存前用与 CLI 相同的校验逻辑复验，非法值不会落盘。
+
 ## 有界面使用
 
 ### Windows 10/11 (x64)
@@ -154,14 +162,6 @@ dircleaner-cli -config directory-cleaner.yaml                  # 连续运行
 ```
 
 退出码：`0` 成功，`1` 运行失败，`2` 参数或配置错误。
-
-## 界面
-
-![概览](docs/screenshots/overview.png)
-
-![目录](docs/screenshots/directories.png)
-
-配置写回使用 `yaml.Node` 原地打补丁，**保留注释与未知字段**；保存前用与 CLI 相同的校验逻辑复验，非法值不会落盘。
 
 ## 配置
 
