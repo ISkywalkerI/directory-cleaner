@@ -20,6 +20,28 @@ func TestWindowsServiceNameValidationAndPowerShellEncoding(t *testing.T) {
 	}
 }
 
+func TestDecodeOEMConsoleOutput(t *testing.T) {
+	if got := decodeOEM(nil); got != "" {
+		t.Fatalf("empty output decoded to %q", got)
+	}
+	ascii := "SERVICE_NAME: directory-cleaner"
+	if got := decodeOEM([]byte(ascii)); got != ascii {
+		t.Fatalf("ascii output changed: %q", got)
+	}
+	if oemCodePage() != 936 {
+		t.Skipf("OEM code page is %d; the GBK fixture only applies to Chinese Windows", oemCodePage())
+	}
+	gbk := []byte{
+		0xCA, 0xA7, 0xB0, 0xDC, 0x20, 0x31, 0x30, 0x36, 0x30, 0x3A, 0x20,
+		0xD6, 0xB8, 0xB6, 0xA8, 0xB5, 0xC4, 0xB7, 0xFE, 0xCE, 0xF1, 0xCE,
+		0xB4, 0xB0, 0xB2, 0xD7, 0xB0, 0xA1, 0xA3,
+	}
+	const want = "失败 1060: 指定的服务未安装。"
+	if got := decodeOEM(gbk); got != want {
+		t.Fatalf("decoded %q, want %q", got, want)
+	}
+}
+
 func TestWindowsManagerInstallAndActionUseValidatedCommands(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "deploy"), 0700); err != nil {
