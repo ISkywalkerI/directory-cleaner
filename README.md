@@ -1,35 +1,125 @@
 # Directory Cleaner
 
-按容量红线自动清理旧文件的跨平台工具。同一套 Go 代码提供**桌面界面**与**无界面 CLI**，并打包成系统安装包：Windows 一个 `Setup.exe`，Ubuntu 一个 `.deb`，安装后即可使用，不需要手工摆放文件或自备 NSSM。
+按容量红线自动清理旧文件的跨平台工具。同一套 Go 代码提供**桌面界面**与**无界面 CLI**，并打包成系统安装包：Windows 一个 `Setup.exe`，Ubuntu 一个 `.deb`。安装包同时包含界面与 CLI，**有没有图形会话都能用**。
 
-## 安装
+## 两种使用形态
+
+| 场景 | 用哪个程序 | 怎么启动 |
+| --- | --- | --- |
+| 有界面（Windows 10/11 桌面、Ubuntu 桌面） | `dircleaner-gui` | 开始菜单 / 应用列表双击；界面里改配置、预演、装服务 |
+| 无界面（Windows Server Core、无桌面的 Ubuntu、容器） | `dircleaner-cli` | 命令行 + `-once`/连续运行；服务用随包脚本注册 |
+
+两者共用同一套配置、扫描引擎与审计日志，行为一致；GUI 不是启动 CLI 的外壳。
+
+## 有界面使用
 
 ### Windows 10/11 (x64)
 
 从 [Releases](https://github.com/ISkywalkerI/directory-cleaner/releases) 下载 `DirectoryCleaner-<版本>-Setup.exe`，双击安装。
 
-- 每用户安装，装到 `%LocalAppData%\Programs\Directory Cleaner`，**安装本身不需要管理员权限**；
-- 安装器已内置 `tools\nssm.exe` 与 `deploy\install-nssm.ps1`，需要后台服务时在界面「服务」页一键安装（此时才弹 UAC）；
-- 需要 WebView2 运行时（Windows 10/11 通常已内置；缺失时安装器会提示）；
-- 安装包未做代码签名，SmartScreen 可能提示"未知发布者"，核对 Release 页的 SHA256 后再运行。
+- 每用户安装，装到 `%LocalAppData%\Programs\Directory Cleaner`，安装本身不需要管理员权限；
+- 已内置 `tools\nssm.exe` 与 `deploy\install-nssm.ps1`，「服务」页安装后台服务时才弹 UAC；
+- 需要 WebView2 运行时（Windows 10/11 通常已内置，缺失时安装器会提示）；
+- 安装包未签名，SmartScreen 可能提示"未知发布者"，核对 Release 页的 SHA256 后再运行。
+
+打开后左侧七个页面：概览、目录、常规、运行、审计、服务、关于。在「目录」页添加业务目录，「运行」页先预演，确认审计无误后再切到真实删除。
 
 ### Ubuntu 22.04 / 24.04 (amd64)
 
-按系统版本下载对应的 `.deb`（`+ubuntu22.04` 使用 WebKitGTK 4.0，`+ubuntu24.04` 使用 4.1），双击用软件中心安装，或：
+按系统版本下载对应的 `.deb`（`+ubuntu22.04` 使用 WebKitGTK 4.0，`+ubuntu24.04` 使用 4.1，不能混装），双击用软件中心安装，或：
 
 ```bash
-sudo apt install ./directory-cleaner_1.0.0-1+ubuntu24.04_amd64.deb
+sudo apt install ./directory-cleaner_<版本>-1+ubuntu24.04_amd64.deb
 ```
 
-安装后会创建系统用户/组 `directory-cleaner`、`/var/lib/directory-cleaner` 与 `/var/log/directory-cleaner`，并在应用列表中出现「Directory Cleaner」。桌面界面需要 GTK3 + WebKitGTK（由包依赖自动安装）。
+安装后应用列表出现「Directory Cleaner」。界面里的「服务」页会用 `pkexec` 提权，把当前配置复制到 `/etc/directory-cleaner/config.yaml` 并生成 systemd unit。
 
-### 从源码运行
+## 无界面使用
+
+无界面主机不需要、也无法启动 GUI，**只用 `dircleaner-cli`**；配置写好后交给服务托管即可。所有操作都先 `-dry-run`。
+
+### Windows Server（Server Core / 无桌面）
+
+静默安装（不会弹向导，也不会启动界面）：
+
+```powershell
+# 管理员 PowerShell
+Start-Process .\DirectoryCleaner-<版本>-Setup.exe `
+  -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=C:\setup.log' -Wait
+
+$root = "$env:LOCALAPPDATA\Programs\Directory Cleaner"
+```
+
+编辑 `$root\directory-cleaner.yaml`，把 `directories` 换成真实路径，然后预演：
+
+```powershell
+& "$root\dircleaner-cli.exe" -config "$root\directory-cleaner.yaml" -once -dry-run
+```
+
+确认审计输出无误后注册服务（脚本和 NSSM 都在包里）：
+
+```powershell
+& "$root\deploy\install-nssm.ps1" -Root $root -ServiceName directory-cleaner
+Get-Service directory-cleaner
+Get-Content "$root\nssmlogs\service.err.log" -Tail 20   # 排障
+```
+
+- 服务默认以 **LocalSystem** 运行，读取安装目录下的配置，日志在 `nssmlogs\`；
+- 若希望与用户 profile 解耦，把 `dircleaner-cli.exe`、`directory-cleaner.yaml`、`deploy\install-nssm.ps1`、`tools\nssm.exe` 复制到 `C:\Program Files\Directory Cleaner`，再用 `-Root` 指向该目录；否则用户配置被删除后服务会失效；
+- 不想装服务，也可以用计划任务：
+  ```powershell
+  schtasks /Create /TN DirectoryCleaner /SC MINUTE /MO 30 /RU SYSTEM ^
+    /TR "\"C:\Program Files\Directory Cleaner\dircleaner-cli.exe\" -config \"C:\Program Files\Directory Cleaner\directory-cleaner.yaml\" -once -execute"
+  ```
+
+### Ubuntu 服务器（无桌面）
 
 ```bash
-cp directory-cleaner.yaml.example directory-cleaner.yaml
-CGO_ENABLED=0 go build -o dist/dircleaner-cli ./cmd/dircleaner
-./dist/dircleaner-cli -config directory-cleaner.yaml -once -dry-run
+sudo apt install ./directory-cleaner_<版本>-1+ubuntu24.04_amd64.deb
+sudo install -d -m 0755 /etc/directory-cleaner
+sudo tee /etc/directory-cleaner/config.yaml >/dev/null <<'EOF'
+version: 1
+defaults:
+  scan_interval: 5m
+  stable_for: 2m
+  min_age: 10m
+  max_workers: 1
+  dry_run: true
+  audit_log_dir: /var/log/directory-cleaner
+directories:
+  - name: data
+    path: /srv/data
+    trigger_bytes: 100GB
+    target_bytes: 80GB
+EOF
+
+# 以服务账号身份预演，确认它能读配置、能遍历数据目录
+sudo -u directory-cleaner /opt/directory-cleaner/dircleaner-cli \
+  -config /etc/directory-cleaner/config.yaml -once -dry-run
+
+# 生成 unit、enable 并启动；可追加多个需要可写的数据目录
+sudo /opt/directory-cleaner/deploy/install-systemd.sh \
+  --config /etc/directory-cleaner/config.yaml /srv/data
+
+systemctl status directory-cleaner
+journalctl -u directory-cleaner -f
 ```
+
+`install-systemd.sh` 会：创建 `/var/lib/directory-cleaner` 与 `/var/log/directory-cleaner`、把配置设为 0644、生成 `/etc/systemd/system/directory-cleaner.service`（`WorkingDirectory=/var/lib/directory-cleaner`，相对路径以它为基准）、`daemon-reload` 后 enable + restart。重复执行即更新 unit。
+
+**权限是最容易翻车的地方**：`directory-cleaner` 用户必须能读、能删目标目录里的文件：
+
+```bash
+sudo setfacl -R -m u:directory-cleaner:rwX /srv/data
+sudo setfacl -R -d -m u:directory-cleaner:rwX /srv/data   # 新文件继承
+```
+
+### 无界面部署的注意事项
+
+- `dry_run` 默认 `true`；确认审计后再改配置为 `false`，或启动时加 `-execute`，然后 `systemctl restart directory-cleaner` / `Restart-Service directory-cleaner`。
+- 审计日志是普通文件，默认在配置的 `audit_log_dir`；服务模式下建议写绝对路径。
+- 升级：Windows 覆盖安装；Ubuntu `sudo apt install ./新版本.deb`，unit 与配置保持不变。
+- 卸载：Windows 卸载器会提示先移除服务；Ubuntu `prerm` 只停止带标记的 unit，`apt purge` 才删除用户与日志。
 
 ## 两个程序
 
@@ -38,36 +128,13 @@ CGO_ENABLED=0 go build -o dist/dircleaner-cli ./cmd/dircleaner
 | `dircleaner-cli` | 纯 Go，无图形库 | 服务器、容器、Windows 服务、systemd、计划任务 |
 | `dircleaner-gui` | Windows: WebView2；Linux: GTK3 + WebKitGTK | 桌面界面，同时接受全部命令行参数 |
 
-两者共用配置解析、扫描引擎与审计日志实现，行为一致；GUI 不是启动 CLI 的外壳。
-
-### 同一个程序，带参数就不开窗
-
-| 启动方式 | 行为 |
-| --- | --- |
-| `dircleaner-cli` 无参数 | 按配置连续运行（服务使用该形态） |
-| `dircleaner-cli -once` / `-dry-run` / `-execute` | 无界面运行，输出到控制台 |
-| `dircleaner-gui` 无参数 / 仅 `-config` | 打开窗口 |
-| `dircleaner-gui -once` / `-headless` 等 | 不建窗口（GUI 为窗口子系统，不输出控制台文本） |
-
-退出码：`0` 成功，`1` 运行失败，`2` 参数或配置错误。
-
-## 界面
-
-![概览](docs/screenshots/overview.png)
-
-![目录](docs/screenshots/directories.png)
-
-七个页面：概览、目录、常规、运行、审计、服务、关于。配置写回使用 `yaml.Node` 原地打补丁，**保留注释与未知字段**；保存前用与 CLI 相同的校验逻辑复验，非法值不落盘。
-
-## 命令与配置
+### 命令行
 
 ```bash
 dircleaner-cli -config directory-cleaner.yaml -once -dry-run   # 预演
 dircleaner-cli -config directory-cleaner.yaml -once -execute   # 真实删除
 dircleaner-cli -config directory-cleaner.yaml                  # 连续运行
 ```
-
-参数说明：
 
 ```
 -config string   YAML 配置路径（默认 directory-cleaner.yaml）
@@ -78,31 +145,42 @@ dircleaner-cli -config directory-cleaner.yaml                  # 连续运行
 -version         打印版本
 ```
 
+退出码：`0` 成功，`1` 运行失败，`2` 参数或配置错误。
+
+## 界面
+
+![概览](docs/screenshots/overview.png)
+
+![目录](docs/screenshots/directories.png)
+
+配置写回使用 `yaml.Node` 原地打补丁，**保留注释与未知字段**；保存前用与 CLI 相同的校验逻辑复验，非法值不会落盘。
+
+## 配置
+
 字段说明见 [`docs/configuration.md`](docs/configuration.md) 与带注释的 [`directory-cleaner.yaml.example`](directory-cleaner.yaml.example)。容量支持 `KB/MB/GB/TB`（1024 进制，可小数），时长使用 Go duration（`30s`、`5m`、`1h30m`）。
 
-## 后台服务
+## 从源码运行
 
-- **Windows**：界面「服务」页安装，使用随包的 NSSM 2.24，服务名 `directory-cleaner`，日志在安装目录 `nssmlogs\`。
-- **Ubuntu**：界面「服务」页安装，生成 `/etc/systemd/system/directory-cleaner.service`；配置会复制到 `/etc/directory-cleaner/config.yaml`，相对路径以 `/var/lib/directory-cleaner` 为基准（建议审计目录写绝对路径）。
-
-服务名与文件名在 v1.0 统一为小写；从 v0.1.x 升级见 [`docs/installation.md`](docs/installation.md)。
+```bash
+cp directory-cleaner.yaml.example directory-cleaner.yaml
+CGO_ENABLED=0 go build -o dist/dircleaner-cli ./cmd/dircleaner
+./dist/dircleaner-cli -config directory-cleaner.yaml -once -dry-run
+```
 
 ## 构建
 
 需要 Go 1.25+。桌面构建：Windows 需 WebView2，Linux 需 `libgtk-3-dev` 与 `libwebkit2gtk-4.x-dev`。
 
 ```powershell
-# Windows：产出 dist\，并生成安装包
 ./scripts/fetch-nssm.ps1
-./scripts/build.ps1 -Version 1.0.0
+./scripts/build.ps1 -Version 1.0.1
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" `
-    "/DAppVersion=1.0.0" "/DSourceDir=$PWD\dist" packaging\windows\DirectoryCleaner.iss
+    "/DAppVersion=1.0.1" "/DSourceDir=$PWD\dist" packaging\windows\DirectoryCleaner.iss
 ```
 
 ```bash
-# Ubuntu：产出 dist/ 与 deb
 bash scripts/build.sh
-VERSION=1.0.0 DISTRO=ubuntu24.04 bash packaging/linux/build-deb.sh
+VERSION=1.0.1 DISTRO=ubuntu24.04 bash packaging/linux/build-deb.sh
 ```
 
 GUI 构建标签必须是 `desktopgui desktop production`；Ubuntu 24.04 额外加 `webkit2_41`（`build.sh` 自动探测）。
@@ -125,11 +203,11 @@ bash scripts/test.sh
 安装包级验收：
 
 ```powershell
-./packaging/windows/verify-install.ps1 -Setup artifacts/packages/DirectoryCleaner-1.0.0-Setup.exe -Version 1.0.0
+./packaging/windows/verify-install.ps1 -Setup artifacts/packages/DirectoryCleaner-<版本>-Setup.exe -Version <版本>
 ```
 
 ```bash
-VERSION=1.0.0 bash packaging/linux/verify-deb.sh artifacts/packages/directory-cleaner_1.0.0-1+ubuntu24.04_amd64.deb
+VERSION=<版本> bash packaging/linux/verify-deb.sh artifacts/packages/directory-cleaner_<版本>-1+ubuntu24.04_amd64.deb
 ```
 
 ## 安全模型
@@ -149,13 +227,13 @@ cmd/dircleaner/         无界面入口（产物 dircleaner-cli）
 internal/cli|engine|cleaner|config|auditlog|service|event
 packaging/windows/      Inno Setup 脚本与安装验收
 packaging/linux/        deb 打包、维护脚本与验收
-deploy/                 NSSM / systemd 参考脚本（随安装包分发）
+deploy/                 NSSM / systemd 安装脚本与模板
 scripts/                构建、测试、NSSM 获取、服务验收
 ```
 
 ## 从 v0.1.x 迁移
 
-旧版只有 `dircleaner`（zip/tar.gz 分发）与服务名 `DirectoryCleaner`。升级到 v1.0：
+旧版只有 `dircleaner`（zip/tar.gz 分发）与服务名 `DirectoryCleaner`。升级到 v1.x：
 
 1. 先卸载旧服务（`nssm remove DirectoryCleaner confirm` 或 `sudo systemctl disable --now DirectoryCleaner.service`）；
 2. 安装新包；
