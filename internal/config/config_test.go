@@ -38,7 +38,7 @@ func TestLoadDefaultsAndOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := cfg.Directories[0]
-	if d.Name != "directory-1" || !d.DryRun || d.ScanInterval != 5*time.Minute || d.StableFor != 2*time.Minute || d.MinAge != 10*time.Minute || d.MaxWorkers != 1 || cfg.AuditLogDir != "logs" || cfg.AuditLogMaxBytes != 10*1024*1024 {
+	if d.Name != "directory-1" || !d.DryRun || d.ScanInterval != time.Hour || d.StableFor != 10*time.Second || d.MinAge != 24*time.Hour || d.MaxWorkers != 4 || cfg.AuditLogDir != "logs" || cfg.AuditLogMaxBytes != 10*1024*1024 {
 		t.Fatalf("unexpected defaults: %+v %+v", cfg, d)
 	}
 	cfg, err = loadText(t, `version: 1

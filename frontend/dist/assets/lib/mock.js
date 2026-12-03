@@ -7,7 +7,7 @@
 
   const dirs = [
     { name: "rundata", path: "C:\\3Dshape\\app\\rundata", trigger: 100 * GB, target: 80 * GB, used: 118.4 * GB, dry: true },
-    { name: "logs", path: "E:\\BaoSight\\Project\\directory-cleaner\\logs", trigger: 200 * MB, target: 80 * MB, used: 96 * MB, dry: true },
+    { name: "Directory Cleaner logs", path: "E:\\BaoSight\\Project\\directory-cleaner\\logs", trigger: 200 * MB, target: 80 * MB, used: 96 * MB, dry: true },
     { name: "rendercache", path: "D:\\render\\cache", trigger: 40 * GB, target: 24 * GB, used: 21.6 * GB, dry: false },
   ];
 
@@ -96,10 +96,10 @@
   const config = {
     version: 1,
     defaults: {
-      scanInterval: "5m",
-      stableFor: "2m",
-      minAge: "10m",
-      maxWorkers: 1,
+      scanInterval: "1h",
+      stableFor: "10s",
+      minAge: "24h",
+      maxWorkers: 4,
       dryRun: true,
       auditLogDir: "logs",
       auditLogMaxBytes: 10 * MB,
@@ -110,7 +110,7 @@
         path: dir.path,
         triggerBytes: dir.trigger,
         targetBytes: dir.target,
-        scanInterval: dir.name === "logs" ? "30s" : "",
+        scanInterval: dir.name === "Directory Cleaner logs" ? "30s" : "",
         stableFor: "",
         minAge: "",
         maxWorkers: 0,
@@ -123,10 +123,10 @@
     "# Directory Cleaner configuration",
     "version: 1",
     "defaults:",
-    "  scan_interval: 5m",
-    "  stable_for: 2m",
-    "  min_age: 10m",
-    "  max_workers: 1",
+    "  scan_interval: 1h",
+    "  stable_for: 10s",
+    "  min_age: 24h",
+    "  max_workers: 4",
     "  dry_run: true",
     "  audit_log_dir: logs",
     "  audit_log_max_bytes: 10MB",
@@ -143,10 +143,10 @@
     exists: true,
     config: config,
     defaults: {
-      scanIntervalMs: 300000,
-      stableForMs: 120000,
-      minAgeMs: 600000,
-      maxWorkers: 1,
+      scanIntervalMs: 3600000,
+      stableForMs: 10000,
+      minAgeMs: 86400000,
+      maxWorkers: 4,
       dryRun: true,
       auditLogDir: "logs",
       auditLogMaxBytes: 10 * MB,
@@ -157,15 +157,15 @@
         path: dir.path,
         triggerBytes: dir.trigger,
         targetBytes: dir.target,
-        scanIntervalMs: dir.name === "logs" ? 30000 : 300000,
-        stableForMs: 120000,
-        minAgeMs: 600000,
-        maxWorkers: 1,
+        scanIntervalMs: dir.name === "Directory Cleaner logs" ? 30000 : 3600000,
+        stableForMs: 10000,
+        minAgeMs: 86400000,
+        maxWorkers: 4,
         dryRun: dir.dry,
         exists: true,
       };
     }),
-    warnings: ["审计日志目录位于「logs」内，日志文件也会被计入清理"],
+    warnings: [],
   };
 
   const service = {

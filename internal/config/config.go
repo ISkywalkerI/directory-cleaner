@@ -188,16 +188,16 @@ func Resolve(raw Config) (ResolvedConfig, error) {
 
 	defaults := raw.Defaults
 	if defaults.ScanInterval == "" {
-		defaults.ScanInterval = "5m"
+		defaults.ScanInterval = "1h"
 	}
 	if defaults.StableFor == "" {
-		defaults.StableFor = "2m"
+		defaults.StableFor = "10s"
 	}
 	if defaults.MinAge == "" {
-		defaults.MinAge = "10m"
+		defaults.MinAge = "24h"
 	}
 	if defaults.MaxWorkers == 0 {
-		defaults.MaxWorkers = 1
+		defaults.MaxWorkers = 4
 	}
 	if defaults.AuditLogDir == "" {
 		defaults.AuditLogDir = "logs"

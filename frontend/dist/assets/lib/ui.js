@@ -43,6 +43,57 @@
     );
   }
 
+  function durationField(options) {
+    const path = options.path;
+    const hasValue = options.value !== "" && options.value !== null && options.value !== undefined;
+    const parsed = hasValue ? DC.fmt.parseDurationMS(options.value) : null;
+    const inherited = Number(options.inheritedMs) || 0;
+    const parts = DC.fmt.splitDuration(parsed === null ? inherited : parsed);
+    const amount = parsed === null ? "" : parts.amount;
+    const hint = parsed === null ? "继承默认 · " + DC.fmt.fmtDur(inherited) : "= " + DC.fmt.fmtDur(parsed);
+    return (
+      '<span class="duration" data-duration-path="' + esc(path) + '" data-duration-min="' + (options.min || 0) +
+      '" data-duration-inherited="' + inherited + '">' +
+      '<input class="input duration__amount" data-duration-amount type="text" inputmode="decimal" spellcheck="false" ' +
+      'aria-label="数值" value="' + esc(amount) + '" placeholder="' + esc(parsed === null ? parts.amount : "") + '">' +
+      '<select class="duration__unit" data-duration-unit aria-label="单位">' +
+      '<option value="s"' + (parts.unit === "s" ? " selected" : "") + ">秒</option>" +
+      '<option value="m"' + (parts.unit === "m" ? " selected" : "") + ">分钟</option>" +
+      '<option value="h"' + (parts.unit === "h" ? " selected" : "") + ">小时</option>" +
+      "</select>" +
+      '<span class="input-hint" data-duration-hint>' + esc(hint) + "</span>" +
+      "</span>"
+    );
+  }
+
+  function sizeUnitOptions(selected) {
+    return ["MB", "GB", "TB"]
+      .map(function (unit) {
+        return '<option value="' + unit + '"' + (unit === selected ? " selected" : "") + ">" + unit + "</option>";
+      })
+      .join("");
+  }
+
+  function sizeField(options) {
+    const parsed =
+      options.value === "" || options.value === null || options.value === undefined
+        ? null
+        : DC.fmt.parseBytes(options.value);
+    const parts = DC.fmt.splitBytes(parsed === null ? 0 : parsed);
+    const amount = parsed === null ? "" : parts.amount;
+    const suffix = options.hint || "";
+    const hint = (parsed === null ? "未填写" : "当前 " + DC.fmt.fmtBytes(parsed)) + suffix;
+    return (
+      '<span class="size" data-size-path="' + esc(options.path) + '" data-size-min="' + (options.min || 0) +
+      '" data-size-suffix="' + esc(suffix) + '">' +
+      '<input class="input size__amount" data-size-amount type="text" inputmode="decimal" spellcheck="false" ' +
+      'aria-label="数值" value="' + esc(amount) + '" placeholder="' + esc(parsed === null ? parts.amount : "") + '">' +
+      '<select class="size__unit" data-size-unit aria-label="单位">' + sizeUnitOptions(parts.unit) + "</select>" +
+      '<span class="input-hint" data-size-hint>' + esc(hint) + "</span>" +
+      "</span>"
+    );
+  }
+
   function toast(message, kind, duration) {
     const root = document.getElementById("toasts");
     if (!root) return;
@@ -118,23 +169,41 @@
       const fields = options.fields || [];
       const body = fields
         .map(function (field) {
-          return (
-            '<div class="modal__field"><label for="f-' +
-            esc(field.key) +
-            '">' +
-            esc(field.label) +
-            "</label>" +
+          const size = field.size ? DC.fmt.splitBytes(DC.fmt.parseBytes(field.value || "") || 0) : null;
+          const value = size ? size.amount : field.value || "";
+          const input =
             '<input class="input ' +
             (field.mono ? "input--mono" : "") +
             '" id="f-' +
             esc(field.key) +
             '" data-key="' +
             esc(field.key) +
-            '" value="' +
-            esc(field.value || "") +
+            '"' +
+            (field.size ? ' data-size="1"' : "") +
+            ' value="' +
+            esc(value) +
             '" placeholder="' +
-            esc(field.placeholder || "") +
+            esc(field.size ? "" : field.placeholder || "") +
+            '">';
+          let control = input;
+          if (field.browse) {
+            control =
+              '<div class="row">' + input +
+              '<button type="button" class="btn btn--secondary btn--sm" data-browse="' +
+              esc(field.key) + '">浏览…</button></div>';
+          } else if (field.size) {
+            control =
+              '<div class="row">' + input +
+              '<select class="size__unit" data-size-unit-for="' + esc(field.key) + '" aria-label="单位">' +
+              sizeUnitOptions(size.unit) + "</select></div>";
+          }
+          return (
+            '<div class="modal__field"><label for="f-' +
+            esc(field.key) +
             '">' +
+            esc(field.label) +
+            "</label>" +
+            control +
             (field.hint ? '<span class="input-hint">' + esc(field.hint) + "</span>" : "") +
             "</div>"
           );
@@ -158,7 +227,12 @@
       const submit = function () {
         const values = {};
         dialog.querySelectorAll("input[data-key]").forEach(function (input) {
-          values[input.dataset.key] = input.value.trim();
+          let value = input.value.trim();
+          if (input.dataset.size) {
+            const unit = dialog.querySelector('[data-size-unit-for="' + input.dataset.key + '"]');
+            if (unit && value !== "") value += unit.value;
+          }
+          values[input.dataset.key] = value;
         });
         closeModal();
         resolve(values);
@@ -168,6 +242,21 @@
         resolve(null);
       };
       dialog.querySelector('[data-act="ok"]').onclick = submit;
+      dialog.querySelectorAll("[data-browse]").forEach(function (button) {
+        button.onclick = async function () {
+          const input = dialog.querySelector('input[data-key="' + button.dataset.browse + '"]');
+          if (!input) return;
+          try {
+            const picked = await DC.api.pickDirectory(input.value.trim());
+            if (picked) {
+              input.value = picked;
+              input.focus();
+            }
+          } catch (error) {
+            DC.ui.toast(String(error), "error");
+          }
+        };
+      });
       dialog.querySelectorAll("input").forEach(function (input) {
         input.addEventListener("keydown", function (event) {
           if (event.key === "Enter") submit();
@@ -192,6 +281,8 @@
 
   DC.ui = {
     icon: icon,
+    duration: durationField,
+    size: sizeField,
     toast: toast,
     confirm: confirmDialog,
     form: formDialog,

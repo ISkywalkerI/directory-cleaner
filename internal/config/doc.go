@@ -30,12 +30,12 @@ version: 1
 
 defaults:
   # 连续运行时的扫描周期（例如 30s、5m、1h）
-  scan_interval: 5m
+  scan_interval: 1h
   # 删除前的稳定性观察时间
-  stable_for: 2m
+  stable_for: 10s
   # 文件最小年龄
-  min_age: 10m
-  max_workers: 1
+  min_age: 24h
+  max_workers: 4
   # 预演模式：true 只记录计划，不真正删除
   dry_run: true
   audit_log_dir: logs

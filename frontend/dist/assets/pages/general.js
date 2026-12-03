@@ -45,7 +45,7 @@
         row("格式版本", "当前仅支持 version 1", '<span class="readonly">' + (snapshot.config.version || 1) + "</span>") +
         row(
           "审计日志目录",
-          "相对路径以程序工作目录为基准",
+          "相对路径以程序工作目录为基准；位于受管目录内时历史日志也会被计入清理",
           '<input class="input input--mono" data-path="defaults.audit_log_dir" data-kind="text" value="' +
             fmt.esc(valueOf("defaults.audit_log_dir", raw.auditLogDir || defaults.auditLogDir)) +
             '" spellcheck="false"><button class="btn btn--secondary btn--sm" data-act="browse-audit">选择…</button>'
@@ -63,27 +63,29 @@
         row(
           "扫描周期",
           "连续运行时的扫描间隔",
-          '<input class="input input--narrow" data-path="defaults.scan_interval" data-kind="duration" value="' +
-            fmt.esc(valueOf("defaults.scan_interval", raw.scanInterval || fmt.durInput(defaults.scanIntervalMs))) +
-            '"><span class="chips"><button class="chip" data-fill="defaults.scan_interval" data-value="30s">30s</button>' +
-            '<button class="chip" data-fill="defaults.scan_interval" data-value="5m">5m</button>' +
-            '<button class="chip" data-fill="defaults.scan_interval" data-value="1h">1h</button></span>'
+          DC.ui.duration({
+            path: "defaults.scan_interval",
+            value: valueOf("defaults.scan_interval", raw.scanInterval || fmt.durInput(defaults.scanIntervalMs)),
+            min: 1000,
+          })
         ) +
         row(
           "稳定性观察",
           "删除前统一等待并复核大小与时间",
-          '<input class="input input--narrow" data-path="defaults.stable_for" data-kind="duration" value="' +
-            fmt.esc(valueOf("defaults.stable_for", raw.stableFor || fmt.durInput(defaults.stableForMs))) +
-            '"><span class="chips"><button class="chip" data-fill="defaults.stable_for" data-value="0s">0s</button>' +
-            '<button class="chip" data-fill="defaults.stable_for" data-value="2m">2m</button></span>'
+          DC.ui.duration({
+            path: "defaults.stable_for",
+            value: valueOf("defaults.stable_for", raw.stableFor || fmt.durInput(defaults.stableForMs)),
+            min: 0,
+          })
         ) +
         row(
           "文件最小年龄",
           "最后修改时间需早于该值才会被清理",
-          '<input class="input input--narrow" data-path="defaults.min_age" data-kind="duration" value="' +
-            fmt.esc(valueOf("defaults.min_age", raw.minAge || fmt.durInput(defaults.minAgeMs))) +
-            '"><span class="chips"><button class="chip" data-fill="defaults.min_age" data-value="10m">10m</button>' +
-            '<button class="chip" data-fill="defaults.min_age" data-value="1h">1h</button></span>'
+          DC.ui.duration({
+            path: "defaults.min_age",
+            value: valueOf("defaults.min_age", raw.minAge || fmt.durInput(defaults.minAgeMs)),
+            min: 0,
+          })
         ) +
         row(
           "并发检查数",
@@ -146,15 +148,6 @@
           DC.markDirty();
         };
       }
-      root.querySelectorAll("[data-fill]").forEach(function (chip) {
-        chip.onclick = function () {
-          const input = root.querySelector('[data-path="' + chip.dataset.fill + '"]');
-          input.value = chip.dataset.value;
-          DC.draft.set(chip.dataset.fill, chip.dataset.value);
-          DC.validateField(input);
-          DC.markDirty();
-        };
-      });
     },
   };
 })();

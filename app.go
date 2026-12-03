@@ -306,7 +306,6 @@ func configWarnings(cfg config.ResolvedConfig) []string {
 		seen[text] = true
 		warnings = append(warnings, text)
 	}
-	auditDir, _ := filepath.Abs(cfg.AuditLogDir)
 	for _, dir := range cfg.Directories {
 		if !dir.DryRun {
 			appendUnique(fmt.Sprintf("「%s」已启用真实删除", dir.Name))
@@ -315,13 +314,6 @@ func configWarnings(cfg config.ResolvedConfig) []string {
 			appendUnique(fmt.Sprintf("「%s」路径不存在：%s", dir.Name, dir.Path))
 		} else if !info.IsDir() {
 			appendUnique(fmt.Sprintf("「%s」不是目录：%s", dir.Name, dir.Path))
-		}
-		absolute, err := filepath.Abs(dir.Path)
-		if err != nil {
-			continue
-		}
-		if absolute == auditDir || strings.HasPrefix(auditDir+string(os.PathSeparator), absolute+string(os.PathSeparator)) {
-			appendUnique(fmt.Sprintf("审计日志目录位于「%s」内，日志文件也会被计入清理", dir.Name))
 		}
 	}
 	return warnings

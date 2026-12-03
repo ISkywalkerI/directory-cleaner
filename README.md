@@ -88,10 +88,10 @@ sudo install -d -m 0755 /etc/directory-cleaner
 sudo tee /etc/directory-cleaner/config.yaml >/dev/null <<'EOF'
 version: 1
 defaults:
-  scan_interval: 5m
-  stable_for: 2m
-  min_age: 10m
-  max_workers: 1
+  scan_interval: 1h
+  stable_for: 10s
+  min_age: 24h
+  max_workers: 4
   dry_run: true
   audit_log_dir: /var/log/directory-cleaner
 directories:
@@ -165,7 +165,7 @@ dircleaner-cli -config directory-cleaner.yaml                  # 连续运行
 
 ## 配置
 
-字段说明见 [`docs/configuration.md`](docs/configuration.md) 与带注释的 [`directory-cleaner.yaml.example`](directory-cleaner.yaml.example)。容量支持 `KB/MB/GB/TB`（1024 进制，可小数），时长使用 Go duration（`30s`、`5m`、`1h30m`）。
+字段说明见 [`docs/configuration.md`](docs/configuration.md) 与带注释的 [`directory-cleaner.yaml.example`](directory-cleaner.yaml.example)。容量支持 `KB/MB/GB/TB`（1024 进制，可小数），时长使用 Go duration（`30s`、`5m`、`1h30m`）。界面中容量与时长都通过「数值 + 单位」下拉框编辑，不需要手写单位。
 
 ## 从源码运行
 
@@ -224,7 +224,7 @@ VERSION=<版本> bash packaging/linux/verify-deb.sh artifacts/packages/directory
 - 不跟随符号链接，只处理普通文件。
 - 删除前复核大小与修改时间，被占用或无权限的文件跳过并记录原因。
 - 按最后修改时间从旧到新删除，达到目标容量即停止；没有回收站，真实删除无法撤销。
-- 审计日志目录位于被清理目录内时，界面会提示。
+- 审计日志目录位于被清理目录内时，历史日志也会计入清理；该说明固定显示在「常规」页，不再作为启动提醒弹出。
 
 ## 目录结构
 

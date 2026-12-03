@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"dircleaner/internal/config"
 )
@@ -177,5 +178,58 @@ func TestSaveConfigClearsOverrideForInheritance(t *testing.T) {
 	}
 	if strings.Contains(string(data), "scan_interval: 30s") {
 		t.Fatalf("override key should be removed:\n%s", data)
+	}
+}
+
+// The shipped configuration intentionally manages its own audit log directory,
+// so that layout must not surface as a startup banner.
+func TestConfigWarningsIgnoreAuditLogDirectory(t *testing.T) {
+	root := t.TempDir()
+	logs := filepath.Join(root, "logs")
+	if err := os.MkdirAll(logs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	warnings := configWarnings(config.ResolvedConfig{
+		AuditLogDir: logs,
+		Directories: []config.ResolvedDirectory{{Name: "logs", Path: logs, DryRun: true}},
+	})
+	for _, warning := range warnings {
+		if strings.Contains(warning, "审计日志") {
+			t.Fatalf("audit log warning should not be emitted, got %q", warning)
+		}
+	}
+}
+
+// The installer template must start clean and carry the intended defaults.
+func TestShippedConfigStartsWithoutWarnings(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("packaging", "common", "directory-cleaner.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := config.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Resolve(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "logs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	if warnings := configWarnings(cfg); len(warnings) != 0 {
+		t.Fatalf("shipped config should not warn on startup, got %v", warnings)
+	}
+	dir := cfg.Directories[0]
+	if dir.Name != "Directory Cleaner logs" {
+		t.Fatalf("shipped log monitor should have a readable name, got %q", dir.Name)
+	}
+	if dir.TriggerBytes != 100*1024*1024 || dir.TargetBytes != 80*1024*1024 {
+		t.Fatalf("unexpected shipped capacity: trigger=%d target=%d", dir.TriggerBytes, dir.TargetBytes)
+	}
+	if dir.ScanInterval != time.Hour || dir.StableFor != 10*time.Second || dir.MinAge != 24*time.Hour || dir.MaxWorkers != 4 {
+		t.Fatalf("unexpected shipped defaults: %+v", dir)
 	}
 }

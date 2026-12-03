@@ -142,6 +142,23 @@ func TestDocSetOrDeleteCreatesMissingDefaults(t *testing.T) {
 	}
 }
 
+func TestDocApplySupportsNamesWithSpaces(t *testing.T) {
+	doc, err := ParseDoc("config.yaml", []byte("version: 1\ndirectories:\n  - name: Directory Cleaner logs\n    path: logs\n    trigger_bytes: 100MB\n    target_bytes: 50MB\n"))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if err := doc.Apply([]Edit{{Path: "directories[Directory Cleaner logs].trigger_bytes", Value: "200MB"}}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	data := mustBytes(t, doc)
+	if !strings.Contains(string(data), "trigger_bytes: 200MB") {
+		t.Fatalf("edit not applied:\n%s", data)
+	}
+	if _, err := doc.Resolved(); err != nil {
+		t.Fatalf("resolved: %v", err)
+	}
+}
+
 func mustBytes(t *testing.T, doc *Doc) []byte {
 	t.Helper()
 	data, err := doc.Bytes()

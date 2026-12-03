@@ -11,7 +11,17 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"unicode/utf16"
+	"unsafe"
+)
+
+const cpOEM = 1 // CP_OEMCP
+
+var (
+	kernel32                = syscall.NewLazyDLL("kernel32.dll")
+	procMultiByteToWideChar = kernel32.NewProc("MultiByteToWideChar")
+	procGetOEMCP            = kernel32.NewProc("GetOEMCP")
 )
 
 type Manager struct{ runner Command }
@@ -96,7 +106,11 @@ func Execute(ctx context.Context, action Action, options Options) error {
 	output, err := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", commandText).CombinedOutput()
 	stdoutData, _ := os.ReadFile(stdoutPath)
 	stderrData, _ := os.ReadFile(stderrPath)
-	detail := strings.TrimSpace(string(append(append(stdoutData, stderrData...), output...)))
+	detail := strings.TrimSpace(strings.Join([]string{
+		strings.TrimSpace(string(stdoutData)),
+		strings.TrimSpace(string(stderrData)),
+		strings.TrimSpace(decodeOEM(output)),
+	}, " "))
 	if err != nil {
 		return fmt.Errorf("elevated service action failed: %w: %s", err, detail)
 	}
@@ -150,15 +164,43 @@ func (m *Manager) ensureCleanerService(ctx context.Context, nssm string, options
 }
 
 func (m *Manager) command(ctx context.Context, name string, args ...string) (string, error) {
-	output, err := m.runner(ctx, name, args...)
+	raw, err := m.runner(ctx, name, args...)
+	output := decodeOEM(raw)
 	if err != nil {
-		return string(output), fmt.Errorf("%s %s: %w: %s", filepath.Base(name), strings.Join(args, " "), err, strings.TrimSpace(string(output)))
+		return output, fmt.Errorf("%s %s: %w: %s", filepath.Base(name), strings.Join(args, " "), err, strings.TrimSpace(output))
 	}
-	return string(output), nil
+	return output, nil
 }
 
 func commandOutput(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, name, args...).CombinedOutput()
+}
+
+// decodeOEM converts console output from the active OEM code page to UTF-8.
+// sc.exe and NSSM write text in that code page even when stdout is a pipe, so
+// the raw bytes would otherwise reach the JSON bridge as mojibake.
+func decodeOEM(data []byte) string {
+	if len(data) == 0 {
+		return ""
+	}
+	size, _, _ := procMultiByteToWideChar.Call(cpOEM, 0,
+		uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)), 0, 0)
+	if size == 0 {
+		return string(data)
+	}
+	wide := make([]uint16, size)
+	written, _, _ := procMultiByteToWideChar.Call(cpOEM, 0,
+		uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)),
+		uintptr(unsafe.Pointer(&wide[0])), uintptr(len(wide)))
+	if written == 0 {
+		return string(data)
+	}
+	return string(utf16.Decode(wide[:int(written)]))
+}
+
+func oemCodePage() uint32 {
+	value, _, _ := procGetOEMCP.Call()
+	return uint32(value)
 }
 
 func psQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", "''") + "'" }
