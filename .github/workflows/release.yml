@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   package:
-    name: Package (${{ matrix.distro }})
+    name: Package (${{ matrix.distro }}-${{ matrix.arch }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -24,6 +24,8 @@ jobs:
           - { os: windows-2022, distro: windows, arch: amd64 }
           - { os: ubuntu-22.04, distro: ubuntu22.04, arch: amd64 }
           - { os: ubuntu-24.04, distro: ubuntu24.04, arch: amd64 }
+          - { os: ubuntu-22.04-arm, distro: ubuntu22.04, arch: arm64 }
+          - { os: ubuntu-24.04-arm, distro: ubuntu24.04, arch: arm64 }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -84,10 +86,11 @@ jobs:
         if: runner.os == 'Linux'
         env:
           DISTRO: ${{ matrix.distro }}
+          ARCH: ${{ matrix.arch }}
         run: |
           bash scripts/test.sh
           VERSION="$APP_VERSION" bash scripts/build.sh
-          VERSION="$APP_VERSION" bash packaging/linux/build-deb.sh
+          VERSION="$APP_VERSION" ARCH="$ARCH" bash packaging/linux/build-deb.sh
 
       - name: Verify deb (Linux)
         if: runner.os == 'Linux'
@@ -99,7 +102,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: package-${{ matrix.distro }}
+          name: package-${{ matrix.distro }}-${{ matrix.arch }}
           if-no-files-found: warn
           path: |
             artifacts/packages/*-Setup.exe
