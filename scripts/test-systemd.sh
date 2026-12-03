@@ -88,6 +88,7 @@ sed -e '/^\[Unit\]/a StartLimitIntervalSec=0' \
     -e "s|/opt/directory-cleaner|$root|g" \
     -e "s|/etc/directory-cleaner/config.yaml|$root/config.yaml|g" \
     -e "s|/var/log/directory-cleaner|$root/logs|g" \
+    -e "s|/var/lib/directory-cleaner|$root|g" \
     -e "s|^User=.*|User=$user|" -e "s|^Group=.*|Group=$user|" \
     deploy/directory-cleaner.service >"/etc/systemd/system/$unit"
 installed=true

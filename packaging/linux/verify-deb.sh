@@ -16,7 +16,8 @@ CONTENTS="$(dpkg-deb -c "$DEB")"
 for want in \
   "opt/directory-cleaner/dircleaner-gui" \
   "opt/directory-cleaner/dircleaner-cli" \
-  "opt/directory-cleaner/deploy/directory-cleaner.service"; do
+  "opt/directory-cleaner/deploy/directory-cleaner.service" \
+  "opt/directory-cleaner/deploy/install-systemd.sh"; do
   if ! grep -qF "$want" <<<"$CONTENTS"; then
     echo "deb is missing $want" >&2
     exit 1

@@ -44,7 +44,7 @@ try {
   Write-Host "assembling runtime files..." -ForegroundColor Cyan
   New-Item -ItemType Directory -Force -Path dist/deploy, dist/licenses | Out-Null
   Copy-Item deploy/install-nssm.ps1, deploy/start.ps1, deploy/README.md -Destination dist/deploy -Force
-  Copy-Item deploy/directory-cleaner.service -Destination dist/deploy -Force
+  Copy-Item deploy/directory-cleaner.service, deploy/install-systemd.sh -Destination dist/deploy -Force
   Copy-Item LICENSE -Destination dist/LICENSE -Force
   Copy-Item LICENSE -Destination dist/licenses/DirectoryCleaner-LICENSE.txt -Force
 

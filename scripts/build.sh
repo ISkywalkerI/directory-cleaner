@@ -35,7 +35,7 @@ fi
 
 echo "assembling runtime files..."
 mkdir -p dist/deploy dist/licenses
-for file in install-nssm.ps1 start.sh README.md directory-cleaner.service; do
+for file in install-nssm.ps1 install-systemd.sh start.sh README.md directory-cleaner.service; do
   [ -f "deploy/$file" ] && cp "deploy/$file" dist/deploy/
 done
 cp LICENSE dist/LICENSE

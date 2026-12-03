@@ -16,6 +16,7 @@ dircleaner-cli.exe            无界面 CLI / 服务主体
 directory-cleaner.yaml        首次安装生成的配置（仅当不存在时写入）
 directory-cleaner.yaml.example 带完整注释的参考配置
 deploy\install-nssm.ps1       服务安装脚本（界面调用）
+deploy\install-systemd.sh     Linux 无界面主机的服务安装脚本（随包分发）
 deploy\start.ps1              固定工作目录的启动包装
 tools\nssm.exe                NSSM 2.24-101-g897c7ad（public domain）
 licenses\                     NSSM README、Go/yaml/Wails 许可证
@@ -43,8 +44,8 @@ VERSION.json                  构建元数据
 按系统版本选择包（ABI 不兼容，不能混用）：
 
 ```bash
-sudo apt install ./directory-cleaner_1.0.0-1+ubuntu22.04_amd64.deb   # 22.04（WebKitGTK 4.0）
-sudo apt install ./directory-cleaner_1.0.0-1+ubuntu24.04_amd64.deb   # 24.04（WebKitGTK 4.1）
+sudo apt install ./directory-cleaner_<版本>-1+ubuntu22.04_amd64.deb   # 22.04（WebKitGTK 4.0）
+sudo apt install ./directory-cleaner_<版本>-1+ubuntu24.04_amd64.deb   # 24.04（WebKitGTK 4.1）
 ```
 
 也可以双击用软件中心安装。安装后：
@@ -57,6 +58,7 @@ sudo apt install ./directory-cleaner_1.0.0-1+ubuntu24.04_amd64.deb   # 24.04（W
 | `/etc/directory-cleaner/` | 服务安装时复制配置到此（普通使用不占用） |
 | `/var/lib/directory-cleaner/` | 服务工作目录（相对路径基准） |
 | `/var/log/directory-cleaner/` | 建议的审计目录（服务用户可写） |
+| `/opt/directory-cleaner/deploy/install-systemd.sh` | 无界面主机的服务安装脚本 |
 | `/usr/share/applications/directory-cleaner.desktop` | 应用入口 |
 
 `postinst` 会创建系统用户/组 `directory-cleaner`（home 为 `/var/lib/directory-cleaner`，无登录 shell），并准备上述目录。
@@ -76,7 +78,50 @@ sudo apt remove directory-cleaner     # 保留 /var/log、/var/lib 与 /etc 下�
 sudo apt purge directory-cleaner      # 同时删除服务用户、日志与状态目录
 ```
 
-`prerm` 只会停止并删除带 `# Managed by Directory Cleaner GUI` 标记的 unit，不会碰用户自建的服务。
+`prerm` 只会停止并删除带 `# Managed by Directory Cleaner GUI` 或 `# Managed by install-systemd.sh` 标记的 unit，不会碰用户自建的服务。
+
+## 无界面主机（服务器）
+
+没有图形会话时不要启动 GUI，只使用 `dircleaner-cli`；安装包本身不需要变化。
+
+### Windows Server
+
+```powershell
+# 管理员 PowerShell：静默安装，不启动界面
+Start-Process .\DirectoryCleaner-<版本>-Setup.exe `
+  -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=C:\setup.log' -Wait
+
+$root = "$env:LOCALAPPDATA\Programs\Directory Cleaner"
+# 编辑 $root\directory-cleaner.yaml 后先预演
+& "$root\dircleaner-cli.exe" -config "$root\directory-cleaner.yaml" -once -dry-run
+# 注册服务
+& "$root\deploy\install-nssm.ps1" -Root $root -ServiceName directory-cleaner
+```
+
+服务以 LocalSystem 运行，日志在 `$root\nssmlogs\`。若要让服务与用户 profile 解耦，把 `dircleaner-cli.exe`、配置、`deploy\install-nssm.ps1`、`tools\nssm.exe` 复制到 `C:\Program Files\Directory Cleaner`，再用 `-Root` 指向该目录。
+
+### Ubuntu Server
+
+```bash
+sudo apt install ./directory-cleaner_<版本>-1+ubuntu24.04_amd64.deb
+sudo install -d -m 0755 /etc/directory-cleaner
+sudo cp /path/to/your.yaml /etc/directory-cleaner/config.yaml
+
+sudo -u directory-cleaner /opt/directory-cleaner/dircleaner-cli \
+  -config /etc/directory-cleaner/config.yaml -once -dry-run
+
+sudo /opt/directory-cleaner/deploy/install-systemd.sh \
+  --config /etc/directory-cleaner/config.yaml /srv/data
+```
+
+脚本会创建 `/var/lib/directory-cleaner` 与 `/var/log/directory-cleaner`、生成 unit（含 `WorkingDirectory=/var/lib/directory-cleaner` 与追加的 `ReadWritePaths`）、enable 并 restart。重复执行即更新；遇到非本脚本生成的 unit 会拒绝覆盖，需加 `--force`。
+
+服务账号还需要文件系统权限（读写删业务文件），例如：
+
+```bash
+sudo setfacl -R -m u:directory-cleaner:rwX /srv/data
+sudo setfacl -R -d -m u:directory-cleaner:rwX /srv/data
+```
 
 ## 后台服务
 
@@ -104,6 +149,8 @@ Get-Service directory-cleaner
 - `ReadWritePaths` 自动包含审计目录、被清理目录与状态目录。
 
 因此**服务模式下的相对路径以 `/var/lib/directory-cleaner` 为基准**，建议把 `audit_log_dir` 写成绝对路径（例如 `/var/log/directory-cleaner`）。修改配置后重新点一次「安装服务」即可覆盖 unit 与配置副本并重启。
+
+无界面主机不要走 `pkexec` 这条路，直接执行 `sudo /opt/directory-cleaner/deploy/install-systemd.sh`（见上一节），它生成同样的 unit。
 
 手动查看：
 
@@ -142,4 +189,6 @@ journalctl -u directory-cleaner -n 50
 | 服务安装报找不到 NSSM | `tools\nssm.exe` 缺失；重新安装完整包，或把 NSSM 放入 PATH |
 | Linux GUI 无法保存配置 | 确认使用 v1.0+（只读安装目录会回落到 `~/.config/DirectoryCleaner/`） |
 | Linux 服务启动失败 | 检查 `directory-cleaner` 用户是否存在、配置路径与目录权限；`journalctl -u directory-cleaner` |
+| Linux 服务报 `WorkingDirectory` 不存在或日志写不进去 | 用 `install-systemd.sh` 生成 unit（`WorkingDirectory=/var/lib/directory-cleaner`），并把数据目录加入 `ReadWritePaths` |
+| Windows Server 安装后看不到界面 | 预期行为：服务器没有桌面，使用 `dircleaner-cli.exe` 与 `install-nssm.ps1` |
 | 24.04 界面空白/崩溃 | 确认安装的是 `+ubuntu24.04` 包（WebKitGTK 4.1），22.04 包在 24.04 上无法启动 |

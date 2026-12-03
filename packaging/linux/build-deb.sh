@@ -34,7 +34,7 @@ install -d "$PKG/DEBIAN" \
 
 install -m 0755 dist/dircleaner-gui dist/dircleaner-cli "$PKG/opt/directory-cleaner/"
 install -m 0644 deploy/README.md deploy/directory-cleaner.service "$PKG/opt/directory-cleaner/deploy/"
-install -m 0755 deploy/start.sh "$PKG/opt/directory-cleaner/deploy/start.sh"
+install -m 0755 deploy/start.sh deploy/install-systemd.sh "$PKG/opt/directory-cleaner/deploy/"
 if compgen -G "dist/licenses/*" >/dev/null; then
   install -m 0644 dist/licenses/* "$PKG/opt/directory-cleaner/licenses/"
 fi

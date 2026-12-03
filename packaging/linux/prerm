@@ -5,8 +5,8 @@ unit=/etc/systemd/system/directory-cleaner.service
 
 case "$1" in
     remove|deconfigure)
-        # 只清理由本程序界面生成并带标记的 unit，避免破坏用户自建的服务。
-        if [ -f "$unit" ] && grep -q '^# Managed by Directory Cleaner GUI' "$unit"; then
+        # 只清理由本程序生成并带标记的 unit（GUI 或 install-systemd.sh），避免破坏用户自建的服务。
+        if [ -f "$unit" ] && { grep -q '^# Managed by Directory Cleaner GUI' "$unit" || grep -q '^# Managed by install-systemd.sh' "$unit"; }; then
             if [ -d /run/systemd/system ]; then
                 systemctl stop directory-cleaner.service || true
                 systemctl disable directory-cleaner.service || true

@@ -40,6 +40,7 @@ $expected = @(
   "directory-cleaner.yaml",
   "directory-cleaner.yaml.example",
   "deploy\install-nssm.ps1",
+  "deploy\install-systemd.sh",
   "deploy\start.ps1",
   "tools\nssm.exe",
   "licenses\NSSM-README.txt",

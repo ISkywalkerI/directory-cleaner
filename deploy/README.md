@@ -19,17 +19,21 @@
 
 移除：`.\tools\nssm.exe remove directory-cleaner confirm`（先停止服务）。
 
-## Linux：`directory-cleaner.service`
+## Linux：`install-systemd.sh`
 
-这是**手动部署的参考模板**。安装包不预置 unit：界面「服务」页会根据现场配置动态生成 `/etc/systemd/system/directory-cleaner.service`，其中 `ReadWritePaths` 需要包含审计目录与被清理目录，静态模板无法覆盖。
-
-如需手工部署，复制模板后按现场修改 `WorkingDirectory`、`ExecStart`、`User/Group` 与 `ReadWritePaths`，再：
+无界面主机用它生成并启动服务；桌面界面会自己生成 unit，不需要执行本脚本。
 
 ```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now directory-cleaner.service
-systemd-analyze verify /etc/systemd/system/directory-cleaner.service
+sudo /opt/directory-cleaner/deploy/install-systemd.sh \
+  --config /etc/directory-cleaner/config.yaml /srv/data
 ```
+
+- 会创建 `/var/lib/directory-cleaner` 与 `/var/log/directory-cleaner`，把配置设为 0644；
+- 生成 `/etc/systemd/system/directory-cleaner.service`，`WorkingDirectory=/var/lib/directory-cleaner`，`ReadWritePaths` 包含状态目录、日志目录与追加的数据目录；
+- 重复执行即更新 unit；遇到非本脚本生成的 unit 会拒绝覆盖，需加 `--force`；
+- 可用 `--name`、`--user`、`--group` 覆盖默认值。
+
+`directory-cleaner.service` 是不带现场参数的静态模板，仅供阅读或手工改写，**不要直接复制**：`ReadWritePaths` 必须包含真实数据目录。
 
 ## 启动包装
 
