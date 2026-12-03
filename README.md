@@ -9,6 +9,13 @@
 | 有界面（Windows 10/11 桌面、Ubuntu 桌面） | `dircleaner-gui` | 开始菜单 / 应用列表双击；界面里改配置、预演、装服务 |
 | 无界面（Windows Server Core、无桌面的 Ubuntu、容器） | `dircleaner-cli` | 命令行 + `-once`/连续运行；服务用随包脚本注册 |
 
+支持矩阵：
+
+| 平台 | 架构 | 产物 |
+| --- | --- | --- |
+| Windows 10/11、Server 2019/2022 | x64（ARM64 上走 x64 仿真） | `DirectoryCleaner-<版本>-Setup.exe` |
+| Ubuntu 22.04 / 24.04 | amd64、arm64 | `directory-cleaner_<版本>-1+ubuntuXX.04_<架构>.deb` |
+
 两者共用同一套配置、扫描引擎与审计日志，行为一致；GUI 不是启动 CLI 的外壳。
 
 ## 有界面使用
@@ -24,12 +31,13 @@
 
 打开后左侧七个页面：概览、目录、常规、运行、审计、服务、关于。在「目录」页添加业务目录，「运行」页先预演，确认审计无误后再切到真实删除。
 
-### Ubuntu 22.04 / 24.04 (amd64)
+### Ubuntu 22.04 / 24.04 (amd64 / arm64)
 
-按系统版本下载对应的 `.deb`（`+ubuntu22.04` 使用 WebKitGTK 4.0，`+ubuntu24.04` 使用 4.1，不能混装），双击用软件中心安装，或：
+按系统版本与架构下载对应的 `.deb`（`+ubuntu22.04` 使用 WebKitGTK 4.0，`+ubuntu24.04` 使用 4.1，不能混装），双击用软件中心安装，或：
 
 ```bash
-sudo apt install ./directory-cleaner_<版本>-1+ubuntu24.04_amd64.deb
+# 架构用 dpkg --print-architecture 确认：amd64 或 arm64
+sudo apt install ./directory-cleaner_<版本>-1+ubuntu24.04_$(dpkg --print-architecture).deb
 ```
 
 安装后应用列表出现「Directory Cleaner」。界面里的「服务」页会用 `pkexec` 提权，把当前配置复制到 `/etc/directory-cleaner/config.yaml` 并生成 systemd unit。
@@ -75,7 +83,7 @@ Get-Content "$root\nssmlogs\service.err.log" -Tail 20   # 排障
 ### Ubuntu 服务器（无桌面）
 
 ```bash
-sudo apt install ./directory-cleaner_<版本>-1+ubuntu24.04_amd64.deb
+sudo apt install ./directory-cleaner_<版本>-1+ubuntu24.04_$(dpkg --print-architecture).deb
 sudo install -d -m 0755 /etc/directory-cleaner
 sudo tee /etc/directory-cleaner/config.yaml >/dev/null <<'EOF'
 version: 1
@@ -173,14 +181,14 @@ CGO_ENABLED=0 go build -o dist/dircleaner-cli ./cmd/dircleaner
 
 ```powershell
 ./scripts/fetch-nssm.ps1
-./scripts/build.ps1 -Version 1.0.1
+./scripts/build.ps1 -Version 1.1.0
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" `
-    "/DAppVersion=1.0.1" "/DSourceDir=$PWD\dist" packaging\windows\DirectoryCleaner.iss
+    "/DAppVersion=1.1.0" "/DSourceDir=$PWD\dist" packaging\windows\DirectoryCleaner.iss
 ```
 
 ```bash
 bash scripts/build.sh
-VERSION=1.0.1 DISTRO=ubuntu24.04 bash packaging/linux/build-deb.sh
+VERSION=1.1.0 DISTRO=ubuntu24.04 bash packaging/linux/build-deb.sh
 ```
 
 GUI 构建标签必须是 `desktopgui desktop production`；Ubuntu 24.04 额外加 `webkit2_41`（`build.sh` 自动探测）。
@@ -207,7 +215,7 @@ bash scripts/test.sh
 ```
 
 ```bash
-VERSION=<版本> bash packaging/linux/verify-deb.sh artifacts/packages/directory-cleaner_<版本>-1+ubuntu24.04_amd64.deb
+VERSION=<版本> bash packaging/linux/verify-deb.sh artifacts/packages/directory-cleaner_<版本>-1+ubuntu24.04_<架构>.deb
 ```
 
 ## 安全模型

@@ -5,7 +5,8 @@ set -euo pipefail
 
 VERSION="${VERSION:?set VERSION, e.g. 1.0.0}"
 DISTRO="${DISTRO:?set DISTRO to ubuntu22.04 or ubuntu24.04}"
-ARCH="${ARCH:-amd64}"
+# 默认跟随构建机架构；交叉复用二进制时必须显式指定 ARCH。
+ARCH="${ARCH:-$(dpkg --print-architecture 2>/dev/null || echo amd64)}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"

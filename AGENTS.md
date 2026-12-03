@@ -31,13 +31,13 @@ VERSION=1.0.0 bash packaging/linux/verify-deb.sh <deb>
 
 GUI 构建必须使用 `-tags "desktopgui desktop production"`，Windows 追加 `-H windowsgui`；Ubuntu 24.04 需 `webkit2_41`（`build.sh` 自动探测）。CLI 始终 `CGO_ENABLED=0`，不得依赖 Wails。
 
-Ubuntu 24.04 的 WebKitGTK 4.1 与 22.04 的 4.0 ABI 不兼容，两个 deb 必须分别在对应 runner 构建，不能交叉复用。
+Ubuntu 24.04 的 WebKitGTK 4.1 与 22.04 的 4.0 ABI 不兼容，两个 deb 必须分别在对应 runner 构建，不能交叉复用；amd64 与 arm64 也必须各自在原生 runner 构建（GUI 依赖 CGO）。
 
 ## 打包与发布
 
 - Windows：Inno Setup 6，`PrivilegesRequired=lowest`，安装到 `%LocalAppData%\Programs\Directory Cleaner`；必须携带 `tools\nssm.exe` 与 `deploy\install-nssm.ps1`；安装器不自动注册服务。
 - Linux：`dpkg-deb` 手写包；`postinst` 创建系统用户与目录；不预置 unit（GUI 动态生成）。
-- 发布：推送 `v*` tag → `.github/workflows/release.yml` 在 windows-2022、ubuntu-22.04、ubuntu-24.04 打包并烟测 → draft release → 校验 `SHA256SUMS` 后转正。`test.yml` 只在分支/PR 上跑。
+- 发布：推送 `v*` tag → `.github/workflows/release.yml` 在 windows-2022、ubuntu-22.04/24.04（amd64 与 arm64）打包并烟测 → draft release → 校验 `SHA256SUMS` 后转正。`test.yml` 只在分支/PR 上跑。
 
 ## 约定
 

@@ -37,15 +37,16 @@ VERSION.json                  构建元数据
 
 卸载保留：`directory-cleaner.yaml`、`logs\`、`%AppData%\DirectoryCleaner\settings.json`。彻底清理需手动删除。
 
-## Ubuntu 22.04 / 24.04
+## Ubuntu 22.04 / 24.04（amd64 / arm64）
 
 ### 安装
 
-按系统版本选择包（ABI 不兼容，不能混用）：
+按系统版本与架构选择包（ABI 不兼容，不能混用）：
 
 ```bash
-sudo apt install ./directory-cleaner_<版本>-1+ubuntu22.04_amd64.deb   # 22.04（WebKitGTK 4.0）
-sudo apt install ./directory-cleaner_<版本>-1+ubuntu24.04_amd64.deb   # 24.04（WebKitGTK 4.1）
+# 架构用 dpkg --print-architecture 确认：amd64 或 arm64
+sudo apt install ./directory-cleaner_<版本>-1+ubuntu22.04_$(dpkg --print-architecture).deb   # 22.04（WebKitGTK 4.0）
+sudo apt install ./directory-cleaner_<版本>-1+ubuntu24.04_$(dpkg --print-architecture).deb   # 24.04（WebKitGTK 4.1）
 ```
 
 也可以双击用软件中心安装。安装后：
@@ -68,7 +69,7 @@ sudo apt install ./directory-cleaner_<版本>-1+ubuntu24.04_amd64.deb   # 24.04�
 ### 升级
 
 ```bash
-sudo apt install ./directory-cleaner_<新版本>-1+ubuntuXX.04_amd64.deb
+sudo apt install ./directory-cleaner_<新版本>-1+ubuntuXX.04_$(dpkg --print-architecture).deb
 ```
 
 ### 卸载
@@ -103,7 +104,7 @@ $root = "$env:LOCALAPPDATA\Programs\Directory Cleaner"
 ### Ubuntu Server
 
 ```bash
-sudo apt install ./directory-cleaner_<版本>-1+ubuntu24.04_amd64.deb
+sudo apt install ./directory-cleaner_<版本>-1+ubuntu24.04_$(dpkg --print-architecture).deb
 sudo install -d -m 0755 /etc/directory-cleaner
 sudo cp /path/to/your.yaml /etc/directory-cleaner/config.yaml
 
