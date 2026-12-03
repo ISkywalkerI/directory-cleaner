@@ -53,7 +53,8 @@
     const rest = Math.round(minutes % 60);
     if (hours < 24) return rest ? hours + " 小时 " + rest + " 分" : hours + " 小时";
     const days = Math.floor(hours / 24);
-    return days + " 天 " + (hours % 24) + " 小时";
+    const restHours = hours % 24;
+    return restHours ? days + " 天 " + restHours + " 小时" : days + " 天";
   }
 
   function durInput(ms) {
@@ -63,6 +64,28 @@
     if (value % 60000 === 0) return value / 60000 + "m";
     if (value % 1000 === 0) return value / 1000 + "s";
     return value + "ms";
+  }
+
+  // splitDuration turns a millisecond value into a number/unit pair that the
+  // duration picker can display. Unit is one of s, m, h.
+  function splitDuration(ms) {
+    const value = Math.max(0, Number(ms) || 0);
+    if (value > 0 && value % 3600000 === 0) return { amount: String(value / 3600000), unit: "h" };
+    if (value > 0 && value % 60000 === 0) return { amount: String(value / 60000), unit: "m" };
+    return { amount: String(Number((value / 1000).toFixed(3))), unit: "s" };
+  }
+
+  // splitBytes turns a byte count into a number/unit pair for the capacity
+  // picker. Unit is one of MB, GB, TB.
+  function splitBytes(bytes) {
+    const value = Math.max(0, Number(bytes) || 0);
+    if (value >= TB) return { amount: compactNumber(value / TB), unit: "TB" };
+    if (value >= GB) return { amount: compactNumber(value / GB), unit: "GB" };
+    return { amount: compactNumber(value / MB), unit: "MB" };
+  }
+
+  function compactNumber(number) {
+    return String(Number(Number(number).toFixed(3)));
   }
 
   function parseBytes(text) {
@@ -132,6 +155,8 @@
     fmtBytesCompact,
     fmtDur,
     durInput,
+    splitDuration,
+    splitBytes,
     parseBytes,
     parseDurationMS,
     timeAgo,

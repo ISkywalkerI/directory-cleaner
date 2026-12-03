@@ -243,7 +243,10 @@
       '<div class="savebar" id="savebar" hidden><span class="savebar__text"></span>' +
       '<div class="savebar__actions"><button class="btn btn--secondary" data-act="revert">还原</button>' +
       '<button class="btn btn--primary" data-act="save">保存</button></div></div>' +
-      "</main></div>"
+      "</main></div>" +
+      // boot() replaces body.innerHTML, so the toast and modal hosts must be
+      // part of the shell instead of relying on the static index.html markup.
+      '<div id="toasts" class="toasts"></div><div id="modal-root"></div>'
     );
   }
 
@@ -314,12 +317,96 @@
 
   function bindDraftInputs() {
     const body = document.getElementById("page-body");
+
+    // Duration rows are a number input plus a unit picker; the pair is stored
+    // as a single Go duration string such as "10s" or "1h".
+    const applyDuration = function (group) {
+      const path = group.dataset.durationPath;
+      const amountInput = group.querySelector("[data-duration-amount]");
+      const unit = group.querySelector("[data-duration-unit]").value;
+      const amount = amountInput.value.trim();
+      const min = Number(group.dataset.durationMin) || 0;
+      const factor = unit === "h" ? 3600000 : unit === "m" ? 60000 : 1000;
+      let error = "";
+      let value = "";
+      if (amount !== "") {
+        if (!/^\d+(?:\.\d+)?$/.test(amount)) {
+          error = "请输入数字";
+        } else if (Number(amount) * factor < min) {
+          error = min > 1 ? "必须大于 0" : "不能为负数";
+        } else {
+          value = amount + unit;
+        }
+      }
+      amountInput.classList.toggle("is-invalid", Boolean(error));
+      amountInput.title = error;
+      if (value === "" || error) DC.draft.delete(path);
+      else DC.draft.set(path, value);
+      const hint = group.querySelector("[data-duration-hint]");
+      if (hint) {
+        if (error) hint.textContent = error;
+        else if (value === "") hint.textContent = "继承默认 · " + fmt.fmtDur(Number(group.dataset.durationInherited) || 0);
+        else hint.textContent = "= " + fmt.fmtDur(fmt.parseDurationMS(value));
+      }
+      DC.markDirty();
+    };
+
+    // Capacity rows use the same number + unit pattern with MB/GB/TB and are
+    // stored as the human readable form the YAML already uses ("100GB").
+    const applySize = function (group) {
+      const path = group.dataset.sizePath;
+      const amountInput = group.querySelector("[data-size-amount]");
+      const unit = group.querySelector("[data-size-unit]").value;
+      const amount = amountInput.value.trim();
+      const min = Number(group.dataset.sizeMin) || 0;
+      const factor = unit === "TB" ? 1099511627776 : unit === "GB" ? 1073741824 : 1048576;
+      let error = "";
+      let value = "";
+      if (amount !== "") {
+        if (!/^\d+(?:\.\d+)?$/.test(amount)) {
+          error = "请输入数字";
+        } else if (Number(amount) * factor < min) {
+          error = min > 1 ? "必须大于 0" : "不能为负数";
+        } else {
+          value = amount + unit;
+        }
+      }
+      amountInput.classList.toggle("is-invalid", Boolean(error));
+      amountInput.title = error;
+      if (value === "" || error) DC.draft.delete(path);
+      else DC.draft.set(path, value);
+      const hint = group.querySelector("[data-size-hint]");
+      if (hint) {
+        const suffix = group.dataset.sizeSuffix || "";
+        if (error) hint.textContent = error;
+        else if (value === "") hint.textContent = "未填写" + suffix;
+        else hint.textContent = "当前 " + fmt.fmtBytes(fmt.parseBytes(value)) + suffix;
+      }
+      DC.markDirty();
+    };
+
     body.addEventListener("input", function (event) {
+      const durationGroup = event.target.closest("[data-duration-path]");
+      if (durationGroup) {
+        applyDuration(durationGroup);
+        return;
+      }
+      const sizeGroup = event.target.closest("[data-size-path]");
+      if (sizeGroup) {
+        applySize(sizeGroup);
+        return;
+      }
       const input = event.target.closest("[data-path]");
       if (!input) return;
       DC.validateField(input);
       DC.draft.set(input.dataset.path, input.value.trim());
       DC.markDirty();
+    });
+    body.addEventListener("change", function (event) {
+      const durationGroup = event.target.closest("[data-duration-path]");
+      if (durationGroup) applyDuration(durationGroup);
+      const sizeGroup = event.target.closest("[data-size-path]");
+      if (sizeGroup) applySize(sizeGroup);
     });
     body.addEventListener("click", function (event) {
       const toggle = event.target.closest("[data-toggle]");

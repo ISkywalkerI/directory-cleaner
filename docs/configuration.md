@@ -6,10 +6,10 @@
 version: 1
 
 defaults:
-  scan_interval: 5m
-  stable_for: 2m
-  min_age: 10m
-  max_workers: 1
+  scan_interval: 1h
+  stable_for: 10s
+  min_age: 24h
+  max_workers: 4
   dry_run: true
   audit_log_dir: logs
   audit_log_max_bytes: 10MB
@@ -33,10 +33,10 @@ directories:
 
 | 字段 | 默认值 | 校验 | 说明 |
 | --- | --- | --- | --- |
-| `scan_interval` | `5m` | 可解析且 `> 0` | 连续运行时的扫描周期；程序启动后会立即扫描一次 |
-| `stable_for` | `2m` | 可解析且 `>= 0` | 删除前的统一观察时间，`0s` 表示不等待（仍会复核） |
-| `min_age` | `10m` | 可解析且 `>= 0` | 文件最后修改时间至少早于该值才会进入清理检查 |
-| `max_workers` | `1` | `>= 1` | 稳定性检查的并发数，不控制删除并发 |
+| `scan_interval` | `1h` | 可解析且 `> 0` | 连续运行时的扫描周期；程序启动后会立即扫描一次 |
+| `stable_for` | `10s` | 可解析且 `>= 0` | 删除前的统一观察时间，`0s` 表示不等待（仍会复核） |
+| `min_age` | `24h` | 可解析且 `>= 0` | 文件最后修改时间至少早于该值才会进入清理检查 |
+| `max_workers` | `4` | `>= 1` | 稳定性检查的并发数，不控制删除并发；机械硬盘或网络盘可降到 `2` |
 | `dry_run` | `true` | 布尔 | 预演：只记录计划，不真正删除 |
 | `audit_log_dir` | `logs` | 非空 | 审计日志目录，相对路径以程序工作目录为基准 |
 | `audit_log_max_bytes` | `10MB` | `>= 0` | 单个日志文件上限，`0` 表示不轮转 |
@@ -58,7 +58,7 @@ directories:
 ## 值格式
 
 - **容量**：字节数或 `KB` `MB` `GB` `TB` 后缀（大小写不敏感，允许小数），例如 `512MB`、`1.5TB`。1024 进制。
-- **时长**：Go duration，例如 `30s`、`5m`、`1h30m`、`500ms`。
+- **时长**：Go duration，例如 `30s`、`5m`、`1h30m`、`500ms`。界面中以「数值 + 秒/分钟/小时」下拉框编辑，保存时写回同样格式。
 - 保存时容量统一写回人类可读形式（`100GB` 不会变成 `107374182400`）。
 
 ## 继承规则
@@ -83,4 +83,4 @@ directories:
 | `delete` | 单个文件的计划或删除记录（`reason: dry_run` 表示预演） |
 | `summary` | 本轮汇总：`current_bytes`、`planned_*`、`deleted_*`、`skipped_files` |
 
-日志文件本身也会被计入所在目录的容量；如果 `audit_log_dir` 位于某个被清理目录内，界面会提示。
+日志文件本身也会被计入所在目录的容量；如果 `audit_log_dir` 位于某个被清理目录内，界面「常规」页会固定说明，不再于启动时弹出提醒。

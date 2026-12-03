@@ -31,14 +31,13 @@
     );
   }
 
-  function inferitableField(path, value, resolvedHint, kind, extra) {
-    const control =
-      textField(path, value, { kind: kind, placeholder: resolvedHint }) +
-      (extra || "") +
+  function durationControl(path, value, inheritedMs, min) {
+    return (
+      DC.ui.duration({ path: path, value: value, inheritedMs: inheritedMs, min: min }) +
       (value !== ""
         ? '<button class="inherit-btn" data-clear="' + fmt.esc(path) + '">恢复继承</button>'
-        : "");
-    return control;
+        : "")
+    );
   }
 
   function switchControl(path, effective, explicit) {
@@ -193,24 +192,20 @@
       row(
         "触发容量",
         "超过该值才开始清理",
-        textField(base + ".trigger_bytes", trigger, { kind: "bytes", placeholder: "100GB" }) +
-          '<span class="input-hint" data-hint="' + fmt.esc(base + ".trigger_bytes") + '">当前 ' +
-          (fmt.parseBytes(trigger) ? fmt.fmtBytes(fmt.parseBytes(trigger)) : "未填写") + "</span>",
+        DC.ui.size({ path: base + ".trigger_bytes", value: trigger, min: 1 }),
         { stacked: true }
       ) +
       row(
         "目标容量",
         "清理到该值以下即停止",
-        textField(base + ".target_bytes", target, { kind: "bytes", placeholder: "80GB" }) +
-          '<span class="input-hint" data-hint="' + fmt.esc(base + ".target_bytes") + '">当前 ' +
-          (fmt.parseBytes(target) ? fmt.fmtBytes(fmt.parseBytes(target)) : "未填写") + "，必须小于触发容量</span>",
+        DC.ui.size({ path: base + ".target_bytes", value: target, min: 0, hint: "，必须小于触发容量" }),
         { stacked: true }
       ) +
       "</div>" +
       '<div class="form-group"><div class="form-group__title">清理规则（留空表示继承）</div>' +
-      row("扫描周期", "连续运行时的间隔", inferitableField(base + ".scan_interval", scanInterval, "继承 · " + fmt.durInput(defaults.scanIntervalMs), "duration")) +
-      row("稳定性观察", "删除前统一等待并复核", inferitableField(base + ".stable_for", stableFor, "继承 · " + fmt.durInput(defaults.stableForMs), "duration")) +
-      row("文件最小年龄", "最后修改时间需早于该值", inferitableField(base + ".min_age", minAge, "继承 · " + fmt.durInput(defaults.minAgeMs), "duration")) +
+      row("扫描周期", "连续运行时的间隔", durationControl(base + ".scan_interval", scanInterval, defaults.scanIntervalMs, 1000)) +
+      row("稳定性观察", "删除前统一等待并复核", durationControl(base + ".stable_for", stableFor, defaults.stableForMs, 0)) +
+      row("文件最小年龄", "最后修改时间需早于该值", durationControl(base + ".min_age", minAge, defaults.minAgeMs, 0)) +
       row(
         "并发检查数",
         "只影响检查，不影响删除并发",
@@ -283,12 +278,12 @@
   async function addDirectory() {
     const values = await DC.ui.form({
       title: "添加目录",
-      body: "<p>容量支持 KB / MB / GB / TB，例如 <code>100GB</code>。默认继承全局的清理规则。</p>",
+      body: "<p>容量使用数值和单位选择（MB / GB / TB）。默认继承全局的清理规则。</p>",
       fields: [
         { key: "name", label: "名称", placeholder: "例如 rundata" },
-        { key: "path", label: "路径", placeholder: "C:\\3Dshape\\app\\rundata", mono: true },
-        { key: "trigger", label: "触发容量", value: "100GB" },
-        { key: "target", label: "目标容量", value: "80GB" },
+        { key: "path", label: "路径", placeholder: "C:\\3Dshape\\app\\rundata", mono: true, browse: true },
+        { key: "trigger", label: "触发容量", value: "100GB", size: true },
+        { key: "target", label: "目标容量", value: "80GB", size: true },
       ],
       confirmText: "添加",
     });

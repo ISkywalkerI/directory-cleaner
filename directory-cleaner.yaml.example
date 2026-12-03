@@ -6,14 +6,14 @@
 # directories：要扫描和清理的目录列表，至少需要一个目录。
 #
 # 二、defaults 参数
-# scan_interval：连续运行时的扫描周期。程序启动后会立即扫描一次。
+# scan_interval：连续运行时的扫描周期，默认 1h。程序启动后会立即扫描一次。
 #   使用 Go duration 格式：30s=30 秒，5m=5 分钟，1h=1 小时，也支持 ms 等单位。
 #   必须大于 0。
-# stable_for：一轮目录稳定性观察时间。先记录候选文件，统一等待后再批量比较大小和修改时间。
+# stable_for：一轮目录稳定性观察时间，默认 10s。先记录候选文件，统一等待后再批量比较大小和修改时间。
 #   0s 表示不等待，但仍会执行访问检查和删除前复核；不能为负数。
-# min_age：文件最小年龄。文件最后修改时间距现在至少达到该时长，才会进入清理检查。
+# min_age：文件最小年龄，默认 24h。文件最后修改时间距现在至少达到该时长，才会进入清理检查。
 #   例如 10m 表示至少 10 分钟未修改；可以填写 0s，但不能为负数。
-# max_workers：同一目录执行稳定性检查时的并发 worker 数，必须至少为 1。
+# max_workers：同一目录执行稳定性检查时的并发 worker 数，默认 4，必须至少为 1。
 #   它只控制检查并发数，不表示并发删除数量。
 # dry_run：是否预演。true 表示只记录计划删除的文件，不真正删除；默认应保持 true。
 #   确认审计日志和路径无误后，可以改为 false，或使用命令行 -execute。
@@ -44,20 +44,20 @@
 version: 1
 
 defaults:
-  scan_interval: 5m
-  stable_for: 2m
-  min_age: 10m
-  max_workers: 1
+  scan_interval: 1h
+  stable_for: 10s
+  min_age: 24h
+  max_workers: 4
   dry_run: true
   audit_log_dir: logs
   audit_log_max_bytes: 10MB
 
 directories:
   # 程序自身的审计日志目录。只放日志文件，由本程序负责清理历史日志。
-  - name: logs
+  - name: Directory Cleaner logs
     path: logs
     trigger_bytes: 100MB
-    target_bytes: 50MB
+    target_bytes: 80MB
 
   - name: rundata
     path: C:/3Dshape/app/rundata
