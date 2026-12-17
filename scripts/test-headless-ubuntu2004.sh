@@ -33,8 +33,9 @@ echo "== starting Ubuntu 20.04 (systemd 245) container for linux/$ARCH"
     exec /sbin/init
   ' >/dev/null
 
+# apt-get 安装 systemd/dbus 在 CI 上可能超过 90 秒，给足等待时间。
 ready=0
-for _ in $(seq 1 90); do
+for _ in $(seq 1 300); do
   state="$("$DOCKER" exec "$NAME" systemctl is-system-running 2>/dev/null || true)"
   case "$state" in
     running|degraded) ready=1; break ;;
