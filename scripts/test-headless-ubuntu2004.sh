@@ -19,9 +19,10 @@ cleanup() { "$DOCKER" rm -f "$NAME" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
 echo "== starting Ubuntu 20.04 (systemd 245) container for linux/$ARCH"
+# 不用 --tmpfs /tmp：Docker 的 tmpfs 默认带 noexec，会导致解压出的 dircleaner-cli 无法执行。
 "$DOCKER" run -d --name "$NAME" \
   --privileged --cgroupns=host \
-  --tmpfs /run --tmpfs /run/lock --tmpfs /tmp \
+  --tmpfs /run --tmpfs /run/lock \
   -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
   -v "$(dirname "$BUNDLE"):/bundle:ro" \
   -v "$ROOT/packaging/linux/verify-headless.sh:/verify-headless.sh:ro" \
