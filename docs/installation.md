@@ -39,6 +39,8 @@ VERSION.json                  构建元数据
 
 ## Ubuntu 22.04 / 24.04（amd64 / arm64）
 
+> Ubuntu 20.04 不提供 GUI 与 `.deb`，请使用下文“Ubuntu 无界面部署包”。
+
 ### 安装
 
 按系统版本与架构选择包（ABI 不兼容，不能混用）：
@@ -81,9 +83,42 @@ sudo apt purge directory-cleaner      # 同时删除服务用户、日志与状�
 
 `prerm` 只会停止并删除带 `# Managed by Directory Cleaner GUI` 或 `# Managed by install-systemd.sh` 标记的 unit，不会碰用户自建的服务。
 
+## Ubuntu 无界面部署包（20.04 / 22.04 / 24.04，amd64 / arm64）
+
+面向无桌面主机，只包含纯静态 `dircleaner-cli` 与 systemd 服务配置，不依赖 GTK / WebKitGTK；这是 Ubuntu 20.04 的唯一部署方式。Release 资产名为 `directory-cleaner-headless-<版本>-linux-<架构>.tar.gz`（`<架构>` 为 `amd64` 或 `arm64`）。
+
+### 安装
+
+从 Releases 下载并核对 `SHA256SUMS` 后：
+
+```bash
+tar -xzf directory-cleaner-headless-<版本>-linux-<架构>.tar.gz
+sudo bash directory-cleaner/install.sh /srv/data       # 换成真正要清理的目录
+```
+
+`install.sh` 会：
+
+- 把程序、`deploy/`、`README.md`、配置示例与许可证安装到 `/opt/directory-cleaner/`；
+- 创建系统用户/组 `directory-cleaner`，以及 `/var/lib/directory-cleaner`、`/var/log/directory-cleaner`、`/etc/directory-cleaner`；
+- 首次写入 `/etc/directory-cleaner/config.yaml`（已存在则保留，不覆盖），默认 `dry_run: true`；
+- 用 `setfacl` 给服务账号授予数据目录的读写删权限并补齐上级目录的进入权限（需要 `acl` 包：`sudo apt-get install -y acl`）；
+- 以服务账号预演一次，再调用 `/opt/directory-cleaner/deploy/install-systemd.sh` 生成 `/etc/systemd/system/directory-cleaner.service` 并 `enable` + 启动。
+
+### 配置与生效
+
+服务只读取 `/etc/directory-cleaner/config.yaml`。修改配置后先预演校验，再重启服务使其生效：
+
+```bash
+sudo -u directory-cleaner /opt/directory-cleaner/dircleaner-cli \
+  -config /etc/directory-cleaner/config.yaml -once -dry-run
+sudo systemctl restart directory-cleaner
+```
+
+生成的 systemd unit 兼容 Ubuntu 20.04（systemd 245）、22.04（249）与 24.04（255）：`WorkingDirectory=` 不带引号（systemd 245 不会为该字段去引号），`ReadWritePaths=` 的引号在三个版本均可正确解析。完整字段说明、常用命令、升级与卸载见包内 `README.md`。
+
 ## 无界面主机（服务器）
 
-没有图形会话时不要启动 GUI，只使用 `dircleaner-cli`；安装包本身不需要变化。
+没有图形会话时不要启动 GUI，只使用 `dircleaner-cli`；Ubuntu 主机可直接使用上文的“Ubuntu 无界面部署包”，Windows 主机使用下文的 CLI/NSSM 流程。
 
 ### Windows Server
 
@@ -193,3 +228,5 @@ journalctl -u directory-cleaner -n 50
 | Linux 服务报 `WorkingDirectory` 不存在或日志写不进去 | 用 `install-systemd.sh` 生成 unit（`WorkingDirectory=/var/lib/directory-cleaner`），并把数据目录加入 `ReadWritePaths` |
 | Windows Server 安装后看不到界面 | 预期行为：服务器没有桌面，使用 `dircleaner-cli.exe` 与 `install-nssm.ps1` |
 | 24.04 界面空白/崩溃 | 确认安装的是 `+ubuntu24.04` 包（WebKitGTK 4.1），22.04 包在 24.04 上无法启动 |
+| Ubuntu 20.04 找不到可用安装包 | 20.04 不提供 GUI 与 `.deb`，使用 `directory-cleaner-headless-<版本>-linux-<架构>.tar.gz` 无界面部署包（见上文） |
+| 无界面部署包 `systemctl status` 报 `bad unit file setting` | 确认 `/etc/systemd/system/directory-cleaner.service` 的 `WorkingDirectory=` 没有双引号；用随包 `deploy/install-systemd.sh` 重新生成 unit 后 `sudo systemctl daemon-reload && sudo systemctl restart directory-cleaner` |

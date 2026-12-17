@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 在无界面的 Ubuntu / Debian 主机上安装或更新 Directory Cleaner 服务。
-# 配置、二进制与系统用户来自 directory-cleaner deb 包；本脚本只生成 unit。
+# 配置、二进制与系统用户由 deb 包或无界面部署包的 install.sh 准备；本脚本只生成 unit。
 set -euo pipefail
 
 CONFIG=/etc/directory-cleaner/config.yaml
@@ -47,7 +47,7 @@ done
 command -v systemctl >/dev/null || { echo "未找到 systemctl，本机不是 systemd 主机" >&2; exit 1; }
 [[ -x /opt/directory-cleaner/dircleaner-cli ]] || { echo "请先安装 directory-cleaner 包" >&2; exit 1; }
 [[ -f $CONFIG ]] || { echo "配置文件不存在: $CONFIG" >&2; exit 1; }
-getent passwd "$SERVICE_USER" >/dev/null || { echo "用户不存在: $SERVICE_USER（deb 安装时应已创建）" >&2; exit 1; }
+getent passwd "$SERVICE_USER" >/dev/null || { echo "用户不存在: $SERVICE_USER（请先通过 deb 或无界面部署包的 install.sh 完成安装）" >&2; exit 1; }
 getent group "$SERVICE_GROUP" >/dev/null || { echo "组不存在: $SERVICE_GROUP" >&2; exit 1; }
 
 unit=/etc/systemd/system/$NAME.service
@@ -92,7 +92,8 @@ After=local-fs.target
 
 [Service]
 Type=simple
-WorkingDirectory=$(quote "$STATE_DIR")
+# 不加引号：systemd 245（Ubuntu 20.04）不会为 WorkingDirectory= 去引号。
+WorkingDirectory=$STATE_DIR
 ExecStart=/opt/directory-cleaner/dircleaner-cli -config $(quote "$CONFIG")
 Restart=on-failure
 RestartSec=10

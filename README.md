@@ -1,6 +1,6 @@
 # Directory Cleaner
 
-按容量红线自动清理旧文件的跨平台工具。同一套 Go 代码提供**桌面界面**与**无界面 CLI**，并打包成系统安装包：Windows 一个 `Setup.exe`，Ubuntu 一个 `.deb`。安装包同时包含界面与 CLI，**有没有图形会话都能用**。
+按容量红线自动清理旧文件的跨平台工具。同一套 Go 代码提供**桌面界面**与**无界面 CLI**，并打包成系统安装包：Windows 一个 `Setup.exe`，Ubuntu 22.04/24.04 一个 `.deb`，另外为无桌面 Linux 主机提供**纯净无界面版** `dircleaner-cli` 部署包（`.tar.gz`，支持 Ubuntu 20.04 / 22.04 / 24.04，附带 systemd 服务配置）。`.deb` 同时包含界面与 CLI，**有没有图形会话都能用**。
 
 ## 两种使用形态
 
@@ -14,7 +14,10 @@
 | 平台 | 架构 | 产物 |
 | --- | --- | --- |
 | Windows 10/11、Server 2019/2022 | x64（ARM64 上走 x64 仿真） | `DirectoryCleaner-<版本>-Setup.exe` |
-| Ubuntu 22.04 / 24.04 | amd64、arm64 | `directory-cleaner_<版本>-1+ubuntuXX.04_<架构>.deb` |
+| Ubuntu 22.04 / 24.04（桌面与 CLI） | amd64、arm64 | `directory-cleaner_<版本>-1+ubuntuXX.04_<架构>.deb` |
+| Ubuntu 20.04 / 22.04 / 24.04（无桌面） | amd64、arm64 | `directory-cleaner-headless-<版本>-linux-<架构>.tar.gz`（纯 CLI + systemd 配置） |
+
+Ubuntu 20.04 不提供 GUI 与 `.deb`，请使用无界面部署包；该包同样适用于 22.04 / 24.04 的无桌面服务器。`WorkingDirectory=` 在 systemd 245（20.04）上一律写成不带引号的形式，保证三个版本的 systemd 都能直接加载生成的 unit。
 
 两者共用同一套配置、扫描引擎与审计日志，行为一致；GUI 不是启动 CLI 的外壳。
 
@@ -89,6 +92,19 @@ Get-Content "$root\nssmlogs\service.err.log" -Tail 20   # 排障
   ```
 
 ### Ubuntu 服务器（无桌面）
+
+#### 方式 A：无界面部署包（Ubuntu 20.04 / 22.04 / 24.04，amd64 / arm64）
+
+只包含纯静态 `dircleaner-cli` 与 systemd 服务配置，不依赖 GTK / WebKitGTK，是 Ubuntu 20.04 的唯一部署方式。从 Releases 下载 `directory-cleaner-headless-<版本>-linux-<架构>.tar.gz`（`<架构>` 为 `amd64` 或 `arm64`，可用 `SHA256SUMS` 校验），然后：
+
+```bash
+tar -xzf directory-cleaner-headless-<版本>-linux-<架构>.tar.gz
+sudo bash directory-cleaner/install.sh /srv/data      # 换成真正要清理的目录
+```
+
+脚本会：安装程序到 `/opt/directory-cleaner`、创建 `directory-cleaner` 用户与状态/日志目录、生成 `/etc/directory-cleaner/config.yaml`（默认 `dry_run: true` 只预演）、用 `setfacl` 授权数据目录、生成并启动 `/etc/systemd/system/directory-cleaner.service`。修改配置后执行 `sudo systemctl restart directory-cleaner` 生效；详细说明、常用命令与升级/卸载见包内 `README.md` 与 [`docs/installation.md`](docs/installation.md)。
+
+#### 方式 B：使用 `.deb`（Ubuntu 22.04 / 24.04）
 
 ```bash
 sudo apt install ./directory-cleaner_<版本>-1+ubuntu24.04_$(dpkg --print-architecture).deb
@@ -195,7 +211,7 @@ GUI 构建标签必须是 `desktopgui desktop production`；Ubuntu 24.04 额外�
 
 ## 发布
 
-推送 `v*` tag 触发 [`.github/workflows/release.yml`](.github/workflows/release.yml)，在原生 runner 上分别构建 Windows 安装包与两个 deb，跑安装/卸载烟测后创建 **draft** release，校验 `SHA256SUMS` 后自动转正。手动发布可在 Actions 里用 `workflow_dispatch` 指定已有 tag。
+推送 `v*` tag 触发 [`.github/workflows/release.yml`](.github/workflows/release.yml)，在原生 runner 上分别构建 Windows 安装包、Ubuntu 22.04/24.04 的 deb，以及 amd64/arm64 两个无界面部署包 `directory-cleaner-headless-<版本>-linux-<架构>.tar.gz`；无界面部署包会在 Ubuntu 22.04 / 24.04 原生 runner 上跑安装/服务/删除验收，并在 Ubuntu 20.04（systemd 245）容器中跑同一套验收。全部通过后创建 **draft** release，校验 `SHA256SUMS` 后自动转正。手动发布可在 Actions 里用 `workflow_dispatch` 指定已有 tag。
 
 ## 测试
 

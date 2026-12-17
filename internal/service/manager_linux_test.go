@@ -26,13 +26,32 @@ func TestRenderUnitQuotesPathsAndProtectsConfiguredDirectories(t *testing.T) {
 		Config: "/etc/directory cleaner/config.yaml", User: "directory-cleaner", Group: "directory-cleaner",
 		WritePaths: []string{"/srv/data", "/var/log/cleaner", "/srv/data"},
 	}))
-	for _, want := range []string{`WorkingDirectory="/opt/Directory Cleaner"`, `ExecStart="/opt/Directory Cleaner/dircleaner-cli" -config "/etc/directory cleaner/config.yaml"`, `ReadWritePaths="/srv/data"`, `ReadWritePaths="/var/log/cleaner"`} {
+	for _, want := range []string{`WorkingDirectory=/opt/Directory Cleaner`, `ExecStart="/opt/Directory Cleaner/dircleaner-cli" -config "/etc/directory cleaner/config.yaml"`, `ReadWritePaths="/srv/data"`, `ReadWritePaths="/var/log/cleaner"`} {
 		if !strings.Contains(unit, want) {
 			t.Fatalf("unit missing %q:\n%s", want, unit)
 		}
 	}
+	// systemd 245（Ubuntu 20.04）不会为 WorkingDirectory= 去引号，带引号会导致服务无法加载。
+	if strings.Contains(unit, `WorkingDirectory="`) {
+		t.Fatalf("WorkingDirectory must not be quoted for systemd 245 compatibility:\n%s", unit)
+	}
 	if strings.Count(unit, `ReadWritePaths="/srv/data"`) != 1 {
 		t.Fatalf("duplicate write path emitted:\n%s", unit)
+	}
+}
+
+func TestInstallSystemdScriptWritesUnquotedWorkingDirectory(t *testing.T) {
+	script, err := os.ReadFile(filepath.Join("..", "..", "deploy", "install-systemd.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(script)
+	// 与 GUI 生成的 unit 保持一致：systemd 245 的 WorkingDirectory= 不去引号。
+	if !strings.Contains(text, "\nWorkingDirectory=$STATE_DIR\n") {
+		t.Fatalf("install-systemd.sh must emit an unquoted WorkingDirectory:\n%s", text)
+	}
+	if strings.Contains(text, "WorkingDirectory="+`$(quote`) {
+		t.Fatal("install-systemd.sh must not quote WorkingDirectory")
 	}
 }
 
@@ -79,7 +98,7 @@ func TestManagerInstallSnapshotsConfigAndIsIdempotent(t *testing.T) {
 	serviceConfig := filepath.Join(unitDir, ".etc", "config.yaml")
 	stateDir := filepath.Join(unitDir, ".state")
 	for _, want := range []string{
-		`WorkingDirectory="` + stateDir + `"`,
+		`WorkingDirectory=` + stateDir,
 		`ExecStart="` + options.Executable + `" -config "` + serviceConfig + `"`,
 		`ReadWritePaths="/srv/data"`,
 		`ReadWritePaths="` + stateDir + `"`,

@@ -37,7 +37,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libgtk-3-dev desktop-file-utils lintian
+          sudo apt-get install -y build-essential pkg-config libgtk-3-dev desktop-file-utils lintian acl
           if [ "${{ matrix.distro }}" = "ubuntu24.04" ]; then
             sudo apt-get install -y libwebkit2gtk-4.1-dev
           else
@@ -69,6 +69,32 @@ jobs:
           sudo apt-get install -y ./artifacts/packages/*.deb
           directory-cleaner-cli -version
           sudo apt-get purge -y directory-cleaner
+
+      - name: Build headless bundle
+        if: runner.os == 'Linux'
+        env:
+          VERSION: 0.0.0-test
+          ARCH: ${{ matrix.arch }}
+        run: bash packaging/linux/build-headless.sh
+
+      - name: Verify headless bundle
+        if: runner.os == 'Linux'
+        env:
+          VERSION: 0.0.0-test
+          ARCH: ${{ matrix.arch }}
+        run: |
+          sudo env VERSION="$VERSION" ARCH="$ARCH" \
+            bash packaging/linux/verify-headless.sh \
+            "artifacts/packages/directory-cleaner-headless-${VERSION}-linux-${ARCH}.tar.gz"
+
+      - name: Verify headless bundle on Ubuntu 20.04 container
+        if: runner.os == 'Linux' && matrix.distro == 'ubuntu22.04'
+        env:
+          VERSION: 0.0.0-test
+          ARCH: ${{ matrix.arch }}
+        run: |
+          bash scripts/test-headless-ubuntu2004.sh \
+            "artifacts/packages/directory-cleaner-headless-${VERSION}-linux-${ARCH}.tar.gz"
 
   # 分支保护要求名为 CI 的检查（沿用旧仓库约定）；聚合并强制所有原生作业成功。
   ci:
