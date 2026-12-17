@@ -18,11 +18,12 @@ case "$ARCH" in
   *) echo "unsupported ARCH: $ARCH" >&2; exit 1 ;;
 esac
 
+# 在子 shell 里读取，避免 /etc/os-release 的 VERSION= 覆盖外部传入的 VERSION 参数。
+OS_PRETTY="unknown"
 if [ -r /etc/os-release ]; then
-  # shellcheck disable=SC1091
-  . /etc/os-release
-  echo "== host: ${PRETTY_NAME:-unknown} $(uname -m), $(systemctl --version | head -n 1)"
+  OS_PRETTY="$(. /etc/os-release && printf '%s' "${PRETTY_NAME:-unknown}")"
 fi
+echo "== host: $OS_PRETTY $(uname -m), $(systemctl --version | head -n 1)"
 
 for path in \
   /opt/directory-cleaner \
@@ -188,4 +189,4 @@ rm -f "$UNIT"
 systemctl daemon-reload
 [[ $(systemctl show directory-cleaner --property=LoadState --value) == not-found ]]
 
-printf 'PASS: headless bundle %s (%s) on %s\n' "$VERSION" "$ARCH" "${PRETTY_NAME:-unknown}"
+printf 'PASS: headless bundle %s (%s) on %s\n' "$VERSION" "$ARCH" "$OS_PRETTY"
