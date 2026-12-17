@@ -227,7 +227,10 @@ func (m *Manager) ensureCleanerUnit(path, executable string) error {
 func renderUnit(options Options) []byte {
 	var unit strings.Builder
 	unit.WriteString("# Managed by Directory Cleaner GUI\n[Unit]\nDescription=Directory Cleaner\nAfter=local-fs.target\n\n[Service]\nType=simple\n")
-	unit.WriteString("WorkingDirectory=" + systemdQuote(options.Root) + "\n")
+	// systemd 245（Ubuntu 20.04）不会为 WorkingDirectory= 去掉引号；写成带引号
+	// 会使路径不再是绝对路径并报 bad unit file setting。该字段直接取整行值，
+	// 路径中的空格无需引号，因此原样输出即可兼容 20.04/22.04/24.04。
+	unit.WriteString("WorkingDirectory=" + options.Root + "\n")
 	unit.WriteString("ExecStart=" + systemdQuote(options.Executable) + " -config " + systemdQuote(options.Config) + "\n")
 	unit.WriteString("Restart=on-failure\nRestartSec=10\nUser=" + options.User + "\nGroup=" + options.Group + "\n")
 	unit.WriteString("NoNewPrivileges=true\nProtectSystem=full\n")

@@ -109,9 +109,77 @@ jobs:
             artifacts/packages/*.deb
             artifacts/packages/install-verify.log
 
+  headless:
+    name: Headless bundle (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 每个架构的部署包只在 22.04 runner 上构建并上传一次；
+          # 24.04 runner 只做同架构验证，避免同名产物重复上传。
+          - { os: ubuntu-22.04, distro: ubuntu22.04, arch: amd64, upload: true }
+          - { os: ubuntu-24.04, distro: ubuntu24.04, arch: amd64, upload: false }
+          - { os: ubuntu-22.04-arm, distro: ubuntu22.04, arch: arm64, upload: true }
+          - { os: ubuntu-24.04-arm, distro: ubuntu24.04, arch: arm64, upload: false }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.12'
+          cache: true
+
+      - name: Resolve version
+        shell: bash
+        run: |
+          tag="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          if [[ ! $tag =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "tag must look like v1.2.3, got '$tag'" >&2
+            exit 1
+          fi
+          echo "APP_VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
+
+      - name: Install headless test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y acl
+
+      - name: Build headless bundle
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: VERSION="$APP_VERSION" ARCH="$ARCH" bash packaging/linux/build-headless.sh
+
+      - name: Verify headless bundle (${{ matrix.distro }})
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          sudo env VERSION="$APP_VERSION" ARCH="$ARCH" \
+            bash packaging/linux/verify-headless.sh \
+            "artifacts/packages/directory-cleaner-headless-${APP_VERSION}-linux-${ARCH}.tar.gz"
+
+      - name: Verify headless bundle on Ubuntu 20.04 (systemd 245 container)
+        if: matrix.upload
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          VERSION="$APP_VERSION" ARCH="$ARCH" bash scripts/test-headless-ubuntu2004.sh \
+            "artifacts/packages/directory-cleaner-headless-${APP_VERSION}-linux-${ARCH}.tar.gz"
+
+      - name: Upload headless bundle
+        if: matrix.upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-headless-${{ matrix.arch }}
+          if-no-files-found: error
+          path: artifacts/packages/directory-cleaner-headless-*.tar.gz
+
   publish:
     name: Publish release
-    needs: [package]
+    needs: [package, headless]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -129,7 +197,7 @@ jobs:
         run: |
           ls -l dist
           cd dist
-          sha256sum *.exe *.deb | tee SHA256SUMS
+          sha256sum *.exe *.deb *.tar.gz | tee SHA256SUMS
 
       - name: Create draft release and verify assets
         env:
@@ -138,7 +206,7 @@ jobs:
         run: |
           gh release create "$TAG" --verify-tag --draft --generate-notes \
             --title "Directory Cleaner ${TAG#v}" \
-            dist/*.exe dist/*.deb dist/SHA256SUMS
+            dist/*.exe dist/*.deb dist/*.tar.gz dist/SHA256SUMS
           mkdir -p verify
           gh release download "$TAG" --dir verify
           (cd verify && sha256sum -c SHA256SUMS)
