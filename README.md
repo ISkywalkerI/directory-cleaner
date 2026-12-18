@@ -102,7 +102,7 @@ tar -xzf directory-cleaner-headless-<版本>-linux-<架构>.tar.gz
 sudo bash directory-cleaner/install.sh /srv/data      # 换成真正要清理的目录
 ```
 
-脚本会：安装程序到 `/opt/directory-cleaner`、创建 `directory-cleaner` 用户与状态/日志目录、生成 `/etc/directory-cleaner/config.yaml`（默认 `dry_run: true` 只预演）、用 `setfacl` 授权数据目录、生成并启动 `/etc/systemd/system/directory-cleaner.service`。修改配置后执行 `sudo systemctl restart directory-cleaner` 生效；详细说明、常用命令与升级/卸载见包内 `README.md` 与 [`docs/installation.md`](docs/installation.md)。
+脚本会：安装程序到 `/opt/directory-cleaner`（同时安装 `/opt/directory-cleaner/install.sh`）、创建 `directory-cleaner` 用户与状态/日志目录、生成 `/etc/directory-cleaner/config.yaml`（默认 `dry_run: true` 只预演）、用 `setfacl` 授权数据目录、生成并启动 `/etc/systemd/system/directory-cleaner.service`。**之后修改配置或升级时不需要再传目录**，直接运行 `sudo /opt/directory-cleaner/install.sh` 即可：默认从 YAML 的 `directories[].path` 读取全部目录，完成 ACL 授权、预演校验、更新 unit 的 `ReadWritePaths` 并重启；命令行传入目录时以参数为准（不修改 YAML）。详细说明、常用命令与升级/卸载见包内 `README.md` 与 [`docs/installation.md`](docs/installation.md)。
 
 #### 方式 B：使用 `.deb`（Ubuntu 22.04 / 24.04）
 
