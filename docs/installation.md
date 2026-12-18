@@ -98,21 +98,21 @@ sudo bash directory-cleaner/install.sh /srv/data       # 换成真正要清理�
 
 `install.sh` 会：
 
-- 把程序、`deploy/`、`README.md`、配置示例与许可证安装到 `/opt/directory-cleaner/`；
+- 把程序、`deploy/`、`README.md`、配置示例、许可证与 `install.sh` 自身安装到 `/opt/directory-cleaner/`；
 - 创建系统用户/组 `directory-cleaner`，以及 `/var/lib/directory-cleaner`、`/var/log/directory-cleaner`、`/etc/directory-cleaner`；
-- 首次写入 `/etc/directory-cleaner/config.yaml`（已存在则保留，不覆盖），默认 `dry_run: true`；
-- 用 `setfacl` 给服务账号授予数据目录的读写删权限并补齐上级目录的进入权限（需要 `acl` 包：`sudo apt-get install -y acl`）；
-- 以服务账号预演一次，再调用 `/opt/directory-cleaner/deploy/install-systemd.sh` 生成 `/etc/systemd/system/directory-cleaner.service` 并 `enable` + 启动。
+- 解析被清理目录：**不传目录参数时从已有配置的 `directories[].path` 读取；传入目录参数时以参数为准**。首次安装（配置不存在）必须至少传一个目录（可多个），脚本会生成初始配置；已存在配置保留不覆盖，默认 `dry_run: true`；
+- 用 `setfacl` 给服务账号授予所有被清理目录的读写删权限并补齐上级目录的进入权限（需要 `acl` 包：`sudo apt-get install -y acl`）；
+- 以服务账号预演一次，再调用 `/opt/directory-cleaner/deploy/install-systemd.sh` 生成 `/etc/systemd/system/directory-cleaner.service`（`ReadWritePaths` 包含全部被清理目录）并 `enable` + 启动。
 
 ### 配置与生效
 
-服务只读取 `/etc/directory-cleaner/config.yaml`。修改配置后先预演校验，再重启服务使其生效：
+服务只读取 `/etc/directory-cleaner/config.yaml`。修改配置（增删目录、改容量、改 `dry_run`）或升级后，直接重新运行已安装的安装脚本即可，无需再传目录：
 
 ```bash
-sudo -u directory-cleaner /opt/directory-cleaner/dircleaner-cli \
-  -config /etc/directory-cleaner/config.yaml -once -dry-run
-sudo systemctl restart directory-cleaner
+sudo /opt/directory-cleaner/install.sh
 ```
+
+它会从 YAML 的 `directories[].path` 自动读取全部目录，依次完成 ACL 授权、预演校验、更新 unit 并重启服务；命令行传目录时则以参数覆盖 YAML 路径（不修改 YAML）。如果只改了 `dry_run`/阈值而目录未变，也可以只执行 `sudo systemctl restart directory-cleaner`。
 
 生成的 systemd unit 兼容 Ubuntu 20.04（systemd 245）、22.04（249）与 24.04（255）：`WorkingDirectory=` 不带引号（systemd 245 不会为该字段去引号），`ReadWritePaths=` 的引号在三个版本均可正确解析。完整字段说明、常用命令、升级与卸载见包内 `README.md`。
 

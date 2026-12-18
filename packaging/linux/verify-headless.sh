@@ -119,6 +119,7 @@ bash "$DIR/install.sh" "$DATA"
 systemctl is-enabled directory-cleaner
 systemctl is-active directory-cleaner
 [[ -f /etc/directory-cleaner/config.yaml ]]
+[[ -x /opt/directory-cleaner/install.sh ]] || { echo "install.sh was not installed to /opt/directory-cleaner" >&2; exit 1; }
 grep -F "path: $DATA" /etc/directory-cleaner/config.yaml >/dev/null
 grep -Fx "WorkingDirectory=/var/lib/directory-cleaner" "$UNIT" >/dev/null
 if grep -q 'WorkingDirectory="' "$UNIT"; then
@@ -141,15 +142,71 @@ until audit_ready; do
 done
 [[ $(find "$DATA" -type f | wc -l) -eq 3 ]] || { echo "dry-run removed files" >&2; exit 1; }
 
-echo "== reinstall preserves configuration"
+echo "== installed install.sh applies configured directories from YAML"
+EXTRA="$WORK/extra"
+OVERRIDE="$WORK/override"
+mkdir -p "$EXTRA" "$OVERRIDE"
+printf 1234 >"$EXTRA/file"
+printf 1234 >"$OVERRIDE/file"
+cat > /etc/directory-cleaner/config.yaml <<EOF
+version: 1
+defaults:
+  scan_interval: 1h
+  stable_for: 10s
+  min_age: 24h
+  max_workers: 4
+  dry_run: true
+  audit_log_dir: /var/log/directory-cleaner
+directories:
+  - name: audit-logs
+    path: /var/log/directory-cleaner
+    trigger_bytes: 100MB
+    target_bytes: 80MB
+  - name: data
+    path: $DATA
+    trigger_bytes: 100GB
+    target_bytes: 80GB
+  - name: extra-data
+    path: $EXTRA
+    trigger_bytes: 100GB
+    target_bytes: 80GB
+EOF
+chmod 0644 /etc/directory-cleaner/config.yaml
 before="$(sha256sum /etc/directory-cleaner/config.yaml | awk '{print $1}')"
-bash "$DIR/install.sh" "$DATA"
+
+bash /opt/directory-cleaner/install.sh
 after="$(sha256sum /etc/directory-cleaner/config.yaml | awk '{print $1}')"
 if [[ $before != "$after" ]]; then
+  echo "re-running install.sh overwrote /etc/directory-cleaner/config.yaml" >&2
+  exit 1
+fi
+systemctl is-active directory-cleaner
+grep -Fx "ReadWritePaths=\"$DATA\"" "$UNIT" >/dev/null
+grep -Fx "ReadWritePaths=\"$EXTRA\"" "$UNIT" >/dev/null
+sudo -u directory-cleaner test -w "$EXTRA" || { echo "extra directory was not granted to the service user" >&2; exit 1; }
+systemd-analyze verify "$UNIT"
+
+echo "== CLI directories override YAML paths"
+bash /opt/directory-cleaner/install.sh "$OVERRIDE"
+after_override="$(sha256sum /etc/directory-cleaner/config.yaml | awk '{print $1}')"
+[[ $after_override == "$after" ]] || { echo "override run modified the config" >&2; exit 1; }
+systemctl is-active directory-cleaner
+grep -Fx "ReadWritePaths=\"$OVERRIDE\"" "$UNIT" >/dev/null
+if grep -F "ReadWritePaths=\"$EXTRA\"" "$UNIT" >/dev/null; then
+  echo "CLI override did not take precedence over YAML paths" >&2
+  exit 1
+fi
+
+echo "== bundle install.sh rerun preserves configuration"
+bash "$DIR/install.sh"
+final="$(sha256sum /etc/directory-cleaner/config.yaml | awk '{print $1}')"
+if [[ $final != "$after" ]]; then
   echo "reinstall overwrote /etc/directory-cleaner/config.yaml" >&2
   exit 1
 fi
 systemctl is-active directory-cleaner
+grep -Fx "ReadWritePaths=\"$DATA\"" "$UNIT" >/dev/null
+grep -Fx "ReadWritePaths=\"$EXTRA\"" "$UNIT" >/dev/null
 
 echo "== real deletion through systemd service"
 cat > /etc/directory-cleaner/config.yaml <<EOF

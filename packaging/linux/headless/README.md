@@ -11,7 +11,7 @@
 ```
 directory-cleaner/
 ├── dircleaner-cli                  主程序（静态链接，无图形/glibc 依赖）
-├── install.sh                      一键部署 / 升级脚本（创建用户、配置、ACL、systemd 服务）
+├── install.sh                      一键部署 / 更新 / 应用配置脚本（同时安装到 /opt/directory-cleaner/install.sh）
 ├── README.md                       本说明
 ├── directory-cleaner.yaml.example  带完整注释的配置示例
 ├── LICENSE
@@ -42,18 +42,32 @@ sudo bash directory-cleaner/install.sh /path/to/data
 
 `install.sh` 会依次完成：
 
-1. 把程序与部署脚本安装到 `/opt/directory-cleaner/`；
+1. 把程序、部署脚本与 `install.sh` 自身安装到 `/opt/directory-cleaner/`（之后可直接运行 `/opt/directory-cleaner/install.sh`）；
 2. 创建系统用户/组 `directory-cleaner`（无登录 shell）、状态目录 `/var/lib/directory-cleaner`、日志目录 `/var/log/directory-cleaner`；
-3. 首次写入 `/etc/directory-cleaner/config.yaml`（**已存在则保留，不覆盖**）；
-4. 用 `setfacl` 给服务账号授予被清理目录的读写删权限，并补齐上级目录的进入权限（需要系统有 `acl` 包：`sudo apt-get install -y acl`）；
+3. 解析被清理目录：**不传目录参数时从配置文件的 `directories[].path` 读取；传了目录参数时以参数为准**。首次安装（配置文件不存在）必须至少传一个目录，脚本会按参数生成初始配置（每个目录一项，默认 `100GB / 80GB`，`dry_run: true`）；**已存在的配置永远保留，不覆盖**；
+4. 用 `setfacl` 给服务账号授予所有被清理目录的读写删权限，并补齐上级目录的进入权限（需要系统有 `acl` 包：`sudo apt-get install -y acl`）；
 5. 以服务账号身份预演一次（`-once -dry-run`，不删文件）；
-6. 调用 `deploy/install-systemd.sh` 生成 `/etc/systemd/system/directory-cleaner.service`，随后 `enable` 并启动服务。
+6. 调用 `deploy/install-systemd.sh` 生成 `/etc/systemd/system/directory-cleaner.service`（`ReadWritePaths` 包含状态目录、日志目录与全部被清理目录），随后 `enable` 并启动服务。
 
 说明：
 
 - 程序本体固定在 `/opt/directory-cleaner`，**不要**把程序放进被清理目录，否则它可能被当作旧文件删除；`install.sh` 也会拒绝把 `/opt`、`/usr`、`/etc` 等目录当作被清理目录。
-- 安装完成后，解压出来的目录可以删除：`rm -rf -- directory-cleaner`。
-- 安装脚本只接受一个被清理目录；需要清理多个目录时，先完成部署，再按第四节编辑配置文件添加。
+- 首次安装可以一次传多个目录：`sudo bash directory-cleaner/install.sh /path/a /path/b`。
+- 安装完成后，解压出来的目录可以删除：`rm -rf -- directory-cleaner`；后续可直接运行 `/opt/directory-cleaner/install.sh`。
+
+### 后续修改配置或升级：重新运行同一条命令
+
+改完 `/etc/directory-cleaner/config.yaml`（增删目录、改容量、改 `dry_run` 等）后，**不需要再手输目录**，直接重新运行：
+
+```bash
+sudo /opt/directory-cleaner/install.sh
+```
+
+它会自动从 YAML 的 `directories[].path` 读取全部目录（包括新增目录），重新做 ACL 授权、预演校验、更新 systemd unit 的 `ReadWritePaths` 并重启服务；不会改写你的配置文件。若在命令行传了目录，则以参数列表**覆盖**从 YAML 读取的路径列表（同样不改写 YAML）：
+
+```bash
+sudo /opt/directory-cleaner/install.sh /path/a /path/b   # 仅本次以参数为准
+```
 
 ### 部署后检查
 
@@ -95,7 +109,7 @@ WantedBy=multi-user.target
 
 - 服务名固定为 `directory-cleaner`，开机自启；服务启动后立即扫描一次，随后按 `scan_interval` 周期扫描；
 - 相对路径（如 `audit_log_dir: logs`）以 `WorkingDirectory=/var/lib/directory-cleaner` 为基准，建议在配置中全部写绝对路径；
-- `ReadWritePaths` 会包含状态目录、日志目录与所有传给 `install-systemd.sh` 的数据目录；
+- `ReadWritePaths` 会包含状态目录、日志目录与所有被清理目录（由 `install.sh` 从配置的 `directories[].path` 自动传入，或由命令行参数覆盖）；
 - 该配置兼容 Ubuntu 20.04 的 systemd 245、22.04 的 systemd 249 与 24.04 的 systemd 255：`WorkingDirectory=` 不加引号（systemd 245 不会为该字段去引号），`ReadWritePaths=` 的引号在三个版本均可正确解析；
 - 需要手工生成或更新 unit 时使用随包的部署脚本（**不要直接复制模板**）：
 
@@ -166,66 +180,72 @@ directories:
 
 ### 2. 改完如何生效
 
-服务为连续运行模式，只在启动时读取配置，所以修改后需要重启：
+服务为连续运行模式，只在启动时读取配置。修改保存在 `/etc/directory-cleaner/config.yaml` 后，直接重新运行一次安装脚本即可（自动读取 YAML 里的所有 `directories[].path`，完成 ACL 授权、预演校验、重新生成 unit 并重启服务）：
 
 ```bash
-# 推荐：先校验配置并预演一次（-dry-run 强制只预演，即使配置里 dry_run 已是 false）
-sudo -u directory-cleaner /opt/directory-cleaner/dircleaner-cli \
-  -config /etc/directory-cleaner/config.yaml -once -dry-run
+sudo /opt/directory-cleaner/install.sh
+```
 
-# 让配置生效
+如果只是改了 `dry_run` 或容量阈值、目录和 unit 都没变，也可以只重启服务（更快，但不会重新授权新目录）：
+
+```bash
 sudo systemctl restart directory-cleaner
+```
 
-# 确认
+无论哪种方式，之后确认：
+
+```bash
 systemctl status directory-cleaner --no-pager
 sudo journalctl -u directory-cleaner -n 30 --no-pager
 ```
 
-预演命令退出码：`0` 成功，`1` 运行失败，`2` 参数或配置错误。配置错误时先修正再重启。
+如果你想提前单独校验/预演而不重启服务（`-dry-run` 会强制只预演，即使配置里 `dry_run` 已是 `false`）：
+
+```bash
+sudo -u directory-cleaner /opt/directory-cleaner/dircleaner-cli \
+  -config /etc/directory-cleaner/config.yaml -once -dry-run
+```
+
+预演命令退出码：`0` 成功，`1` 运行失败，`2` 参数或配置错误。`install.sh` 内部会先执行这次预演，失败时不会继续重启服务。
 
 ### 3. 切换为真实删除
 
-确认预演日志中的计划删除路径和容量无误后，把 `dry_run: true` 改为 `false` 并重启：
+确认预演日志中的计划删除路径和容量无误后，把 `dry_run: true` 改为 `false` 并重新应用：
 
 ```bash
 sudo sed -i 's/^  dry_run: true$/  dry_run: false/' /etc/directory-cleaner/config.yaml
-sudo systemctl restart directory-cleaner
+sudo /opt/directory-cleaner/install.sh
 ```
 
 也可以直接用 `nano` 编辑。**真实删除没有回收站，删除不可恢复**；建议保持较高的 `min_age` 观察一段时间。
 
 ### 4. 新增被清理目录
 
-1. 在 `/etc/directory-cleaner/config.yaml` 的 `directories:` 下追加一项（`name`、`path`、`trigger_bytes`、`target_bytes`）；
-2. 授权服务账号访问新目录：
+1. 在 `/etc/directory-cleaner/config.yaml` 的 `directories:` 下追加一项（`name` 不能重复，`path` 为绝对路径，`trigger_bytes > target_bytes >= 0`）；
+2. 重新运行安装脚本即可，它会自动从 YAML 读取全部目录，完成新目录的 ACL 授权、上级目录进入权限、预演校验、更新 unit 的 `ReadWritePaths` 并重启服务：
 
    ```bash
-   sudo setfacl -R -m u:directory-cleaner:rwX /新目录
-   sudo setfacl -R -d -m u:directory-cleaner:rwX /新目录
+   sudo /opt/directory-cleaner/install.sh
    ```
 
-   并确认上级目录可进入（`namei -l /新目录`，必要时给上级目录补 `u:directory-cleaner:x`）。
-
-3. 重跑服务安装脚本，把**所有**被清理目录都列上，以更新 unit 的 `ReadWritePaths`（不会修改你的配置）：
+3. 查看审计日志确认新目录已纳入扫描：
 
    ```bash
-   sudo /opt/directory-cleaner/deploy/install-systemd.sh \
-     --config /etc/directory-cleaner/config.yaml \
-     /path/to/data /新目录
+   sudo sh -c 'tail -n 10 /var/log/directory-cleaner/dir-cleaner-*.jsonl'
    ```
 
-4. `sudo systemctl restart directory-cleaner` 让配置生效。
+> 脚本自动处理 ACL；若新目录在不支持 ACL 的文件系统（exFAT/NTFS）上会报错，需要换文件系统或手动 `chown` 给 `directory-cleaner`。
 
 ## 五、升级
 
 1. 解压新版本压缩包；
-2. 用相同的数据目录再执行一次安装脚本：
+2. 无需再传数据目录，直接运行安装脚本：
 
    ```bash
-   sudo bash directory-cleaner/install.sh /path/to/data
+   sudo bash directory-cleaner/install.sh
    ```
 
-脚本会更新 `/opt/directory-cleaner` 下的程序与文档、保留 `/etc/directory-cleaner/config.yaml` 原配置、重新生成 unit 并重启服务。升级前请确保数据目录参数与首次安装一致（它只用于更新 `ReadWritePaths`，不会改写已有配置）。
+脚本会更新 `/opt/directory-cleaner` 下的程序、文档与 `install.sh`，保留 `/etc/directory-cleaner/config.yaml` 原配置，自动从配置读取全部目录并更新 unit、重启服务。旧版本遗留的 `/opt/directory-cleaner/install.sh` 也会被替换为新版。
 
 ## 六、常用命令
 
@@ -247,6 +267,8 @@ sudo journalctl -u directory-cleaner -f                # 实时跟踪服务日�
 ```bash
 sudo nano /etc/directory-cleaner/config.yaml           # 编辑配置
 sudo cat /etc/directory-cleaner/config.yaml            # 查看当前配置
+sudo /opt/directory-cleaner/install.sh                 # 改配置/升级后一键应用（自动读取 YAML 目录）
+sudo /opt/directory-cleaner/install.sh /path/a /path/b # 临时以参数目录覆盖 YAML 路径（不改 YAML）
 
 # 手动预演一次（不删文件，用于校验配置）
 sudo -u directory-cleaner /opt/directory-cleaner/dircleaner-cli \
@@ -301,7 +323,8 @@ sudo groupdel directory-cleaner 2>/dev/null || true
 | --- | --- |
 | `systemctl status` 显示 `bad unit file setting` | 确认 unit 中 `WorkingDirectory=` 没有带双引号；本包脚本已按 Ubuntu 20.04 的 systemd 245 兼容方式生成。仍出现时可执行 `sudo sed -i 's/"//g' /etc/systemd/system/directory-cleaner.service && sudo systemctl daemon-reload && sudo systemctl restart directory-cleaner` |
 | 安装提示缺少 `setfacl` | 执行 `sudo apt-get install -y acl` 后重新运行安装脚本 |
-| 服务起不来，日志报目录不存在或权限不足 | 确认配置里的 `path` 存在且服务账号有权限；用 `namei -l <path>` 检查上级目录；把该目录传给 `deploy/install-systemd.sh` 重新生成 unit |
+| 服务起不来，日志报目录不存在或权限不足 | 确认配置里的 `path` 存在且服务账号有权限；用 `namei -l <path>` 检查上级目录；修正后重新运行 `sudo /opt/directory-cleaner/install.sh` |
+| 修改 YAML 后服务没按新目录运行 | 服务只在启动时读配置，且新目录需要更新 unit 与 ACL：直接重新运行 `sudo /opt/directory-cleaner/install.sh`（会自动读取 YAML 全部目录） |
 | 手动预演报配置错误（退出码 2） | 检查 YAML 缩进、`version: 1`、`trigger_bytes > target_bytes >= 0` 以及必填的 `path` |
 | `tail /var/log/directory-cleaner/*.jsonl` 提示不存在 | 用 `sudo sh -c 'tail ...'`，原因见上文 |
 | 目录总量没到触发线，日志没有删除记录 | 正常：`under trigger ...` 表示未超过 `trigger_bytes`，无需清理 |

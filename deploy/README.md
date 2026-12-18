@@ -21,7 +21,7 @@
 
 ## Linux：`install-systemd.sh`
 
-无界面主机用它生成并启动服务；桌面界面会自己生成 unit，不需要执行本脚本。无界面部署包（`directory-cleaner-headless-<版本>-linux-<架构>.tar.gz`）里的 `install.sh` 会在完成程序安装、用户/配置/目录准备后自动调用本脚本，兼容 Ubuntu 20.04 / 22.04 / 24.04 的 systemd。
+无界面主机用它生成并启动服务；桌面界面会自己生成 unit，不需要执行本脚本。无界面部署包（`directory-cleaner-headless-<版本>-linux-<架构>.tar.gz`）里的 `install.sh`（安装后位于 `/opt/directory-cleaner/install.sh`）会在完成程序安装、用户/配置/目录准备后，把配置里的全部 `directories[].path`（或命令行传入的目录）传给本脚本；兼容 Ubuntu 20.04 / 22.04 / 24.04 的 systemd。
 
 ```bash
 sudo /opt/directory-cleaner/deploy/install-systemd.sh \
